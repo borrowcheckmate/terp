@@ -4,6 +4,7 @@
 
 mod compare;
 mod images;
+mod nl;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -25,7 +26,10 @@ Usage: cargo xtask <command>
   compare-mesh [commit] The simulated mesh on another commit (develop) against
                         this one, as a Markdown table
   compare-official [play|load|capacity|chart]
-                        Against the official firmware on the simulated mesh";
+                        Against the official firmware on the simulated mesh
+  nl-places             The table of Dutch places of the setup page, from open data
+  nl-agreement          The setup page's Dutch regions against the community's list
+                        (needs Node)";
 
 /// An nRF board: its binary's name and where its application starts.
 const NRF: [(&str, u32); 4] = [
@@ -55,6 +59,8 @@ fn main() -> ExitCode {
         ["dfu-package", input, output] => {
             read(input).and_then(|bin| write(output, &images::dfu_package(&bin, stem(input))))
         }
+        ["nl-places"] => nl::places_table(),
+        ["nl-agreement"] => nl::agreement(),
         ["compare-mesh"] => compare::mesh("develop"),
         ["compare-mesh", commit] => compare::mesh(commit),
         ["compare-official", rest @ ..] if rest.len() <= 1 => {

@@ -258,7 +258,7 @@ jobs:
         run: node --test tools/firmware-settings.test.mjs
 
       - name: Test the setup page
-        run: node --test tools/setup.test.mjs
+        run: node --test tools/setup.test.mjs tools/nl-regions.test.mjs
 
       - name: Test installing over USB
         run: node --test tools/install.test.mjs tools/install.chip.test.mjs tools/dfu.test.mjs
