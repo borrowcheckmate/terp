@@ -2,6 +2,7 @@
 //!
 //! Writes go straight to the NVMC, which will need changing if we ever use
 //! SoftDevice.
+use alloc::vec::Vec;
 use defmt::{Debug2Format, error, info};
 use embassy_nrf::nvmc::{Nvmc, PAGE_SIZE};
 use terp_repeater::{
@@ -44,5 +45,17 @@ impl Storage for NrfStorage {
 
     fn write_atomic(&mut self, key: &str, data: &[u8]) -> Result<(), Error> {
         self.0.write_atomic(key, data)
+    }
+
+    fn posts(&mut self) -> Result<Vec<Vec<u8>>, Error> {
+        self.0.posts()
+    }
+
+    fn append_post(&mut self, post: &[u8]) -> Result<(), Error> {
+        self.0.append_post(post)
+    }
+
+    fn forget_posts(&mut self) -> Result<(), Error> {
+        self.0.forget_posts()
     }
 }

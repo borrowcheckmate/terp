@@ -23,6 +23,7 @@ pub mod radio_metrics;
 pub(crate) mod radio_recovery;
 pub mod regions;
 mod remote;
+pub mod room;
 pub mod settings_block;
 pub mod store;
 pub mod telnet;
@@ -153,6 +154,8 @@ pub struct AppContext<P, S> {
     sleep_requested: Signal<CriticalSectionRawMutex, crate::SleepRequest>,
     periodic_changed: Signal<CriticalSectionRawMutex, ()>,
     lowvoltage_changed: Signal<CriticalSectionRawMutex, ()>,
+    pub(crate) room: RefCell<room::Room>,
+    room_changed: Signal<CriticalSectionRawMutex, ()>,
     seen_packets: RefCell<SeenPacketCache>,
     pending_forwards: RefCell<Vec<[u8; 8]>>,
     pending_discover: RefCell<Option<PendingDiscover>>,
@@ -189,6 +192,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
     pub(crate) fn new(platform: P, config: config::AppConfig, storage: S) -> Self {
         let started_at_ms = platform.now_millis();
         let memory = platform.memory_profile();
+        let room = room::Room::new(config.identity());
 
         Self {
             platform,
@@ -207,6 +211,8 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             sleep_requested: Signal::new(),
             periodic_changed: Signal::new(),
             lowvoltage_changed: Signal::new(),
+            room: RefCell::new(room),
+            room_changed: Signal::new(),
             seen_packets: RefCell::new(SeenPacketCache::new(memory.seen_packet_cache_len)),
             pending_forwards: RefCell::new(Vec::with_capacity(
                 memory.outbound_queue_len.min(OUTBOUND_QUEUE_CAPACITY),
@@ -285,6 +291,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let previous_password = String::from(config.remote_cli_password());
         let previous_intervals = periodic::intervals(&config);
         let previous_lowvoltage = config.lowvoltage();
+        let previous_room = config.room().clone();
         update(&mut config)?;
         let lowvoltage = config.lowvoltage();
         if lowvoltage.enabled != previous_lowvoltage.enabled
@@ -296,12 +303,24 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         if periodic::intervals(&config) != previous_intervals {
             self.periodic_changed.signal(());
         }
+        if *config.room() != previous_room {
+            self.room_changed.signal(());
+        }
+        if (&config.room().password, config.room().read_only)
+            != (&previous_room.password, previous_room.read_only)
+        {
+            self.room.borrow_mut().log_out(false, None);
+        }
         let mut logins = self.remote_logins.lock().await;
         if config.remote_cli_password() != previous_password {
             logins.clear_except(preserved_public_key.as_ref());
+            self.room
+                .borrow_mut()
+                .log_out(true, preserved_public_key.as_ref());
         } else {
             for key in previous_acl.changed_keys(config.acl()) {
                 logins.remove(key);
+                self.room.borrow_mut().remove(key);
             }
         }
         drop(logins);
@@ -311,7 +330,8 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
 
     pub async fn reset_config(&self) -> Result<(), crate::platform::storage::Error> {
         let mut storage = self.storage.lock().await;
-        config::AppConfig::save_unprovisioned(&mut *storage)
+        config::AppConfig::save_unprovisioned(&mut *storage)?;
+        storage.forget_posts()
     }
 
     pub async fn observe_neighbour_packet(
@@ -1349,7 +1369,12 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
             // Check first: handling the packet can end the session needed to decrypt it.
             let is_final_destination = protocol_packet.route_type.is_flood()
                 && cli::is_for_this_node(&protocol_packet, context).await;
-            if let Some(response) = cli::handle_remote_packet(&protocol_packet, context).await {
+            let mut response = cli::handle_remote_packet(&protocol_packet, context).await;
+            let mut is_for_room = false;
+            if response.is_none() && !is_final_destination {
+                (is_for_room, response) = room::handle(&protocol_packet, context).await;
+            }
+            if let Some(response) = response {
                 debug!("Remote response: queueing {} bytes", response.len());
 
                 let action = context.remote_reply_action.take();
@@ -1381,7 +1406,7 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
                     error!("Discovery response: outbound queue full");
                 }
             }
-            let verdict = if is_final_destination {
+            let verdict = if is_final_destination || is_for_room {
                 trace::Verdict::ForThisNode
             } else {
                 apply_repeater_rules(
@@ -1817,7 +1842,8 @@ async fn prepare_flood_forward<P: Platform, S: Storage>(
     }
     // Our adverts can return late or rescoped, which the duplicate cache misses.
     if let Payload::Advert(advert) = &packet.payload
-        && advert.public_key == context.public_key().await
+        && (advert.public_key == context.public_key().await
+            || advert.public_key == *context.room.borrow().identity().public_key())
     {
         return ForwardDecision::DoNotForward("own advert");
     }

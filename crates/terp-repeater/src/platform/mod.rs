@@ -213,6 +213,21 @@ pub trait Storage {
     fn settings_block(&mut self) -> alloc::vec::Vec<u8> {
         crate::app::settings_block::image()
     }
+
+    /// The room's posts that were kept, oldest first.
+    fn posts(&mut self) -> Result<alloc::vec::Vec<alloc::vec::Vec<u8>>, storage::Error> {
+        Ok(alloc::vec::Vec::new())
+    }
+
+    /// Keeps a post, which can push out the oldest ones.
+    fn append_post(&mut self, _post: &[u8]) -> Result<(), storage::Error> {
+        Err(storage::Error::NotAvailable)
+    }
+
+    /// Erases all posts.
+    fn forget_posts(&mut self) -> Result<(), storage::Error> {
+        Ok(())
+    }
 }
 
 /// What the status screen shows.

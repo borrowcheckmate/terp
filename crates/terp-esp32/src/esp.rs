@@ -120,7 +120,8 @@ fn init_storage_mode(
         layout.partition_size as u32,
     )
     .and_then(|settings| {
-        let mut store = SettingsStore::esp(RomFlash, settings.start, settings.old_blocks, official);
+        let mut store = SettingsStore::esp(RomFlash, settings.start, settings.old_blocks, official)
+            .with_post_pages(settings.free);
         // Read-only storage never opens, so nothing is written.
         if !read_only && let Err(error) = store.open() {
             error!("storage initialization failed: {}", Debug2Format(&error));
@@ -480,6 +481,29 @@ impl terp_repeater::platform::Storage for EspStorage {
             .as_mut()
             .ok_or(terp_repeater::platform::storage::Error::NotAvailable)?
             .write_atomic(key, data)
+    }
+
+    fn posts(
+        &mut self,
+    ) -> Result<alloc::vec::Vec<alloc::vec::Vec<u8>>, terp_repeater::platform::storage::Error> {
+        self.inner
+            .as_mut()
+            .ok_or(terp_repeater::platform::storage::Error::NotAvailable)?
+            .posts()
+    }
+
+    fn append_post(&mut self, post: &[u8]) -> Result<(), terp_repeater::platform::storage::Error> {
+        self.inner
+            .as_mut()
+            .ok_or(terp_repeater::platform::storage::Error::NotAvailable)?
+            .append_post(post)
+    }
+
+    fn forget_posts(&mut self) -> Result<(), terp_repeater::platform::storage::Error> {
+        self.inner
+            .as_mut()
+            .ok_or(terp_repeater::platform::storage::Error::NotAvailable)?
+            .forget_posts()
     }
 }
 

@@ -3,8 +3,8 @@ use ed25519_dalek::{
     Signer, SigningKey, VerifyingKey,
     hazmat::{ExpandedSecretKey, raw_sign},
 };
+use sha2::{Digest, Sha256, Sha512};
 use terp_protocol::{PUB_KEY_SIZE, node_hash};
-use sha2::{Digest, Sha512};
 
 pub const NODE_HASH_SIZE: usize = 4;
 pub const REMOTE_CLI_PASSWORD: &str = "meshcore";
@@ -100,6 +100,27 @@ impl Identity {
             node_hash,
             x25519_scalar,
             private_key,
+        }
+    }
+
+    /// The key of the room on the same board. It follows from the repeater's
+    /// private key, so there is nothing more to save, back up or move. Its first
+    /// byte isn't the repeater's, as packets only name that one.
+    pub fn room(&self) -> Self {
+        let mut attempt = 0u8;
+        loop {
+            let seed = Sha256::new()
+                .chain_update(b"terp room")
+                .chain_update([attempt])
+                .chain_update(self.private_key.official_bytes())
+                .finalize();
+            let room = Self::from_private_key(PrivateKey::Seed(seed.into()));
+            // The official firmware doesn't use keys that start with these two.
+            let taken = [0, 0xff, self.public_key[0]].contains(&room.public_key[0]);
+            if !taken || attempt == u8::MAX {
+                return room;
+            }
+            attempt += 1;
         }
     }
 
@@ -229,5 +250,20 @@ mod tests {
         let mut bytes = PrivateKey::from_hex(EXPANDED).unwrap().as_bytes().to_vec();
         bytes[0] |= 1;
         assert!(PrivateKey::from_hex(&hex(&bytes)).is_none());
+    }
+
+    #[test]
+    fn the_room_key_follows_from_the_private_key_only() {
+        for number in 0..200 {
+            let seed = PrivateKey::Seed([number; 32]);
+            let repeater = Identity::from_private_key(seed);
+            let room = repeater.room();
+            assert_eq!(room.public_key(), repeater.room().public_key());
+            assert!(![0, 0xff, repeater.public_key()[0]].contains(&room.public_key()[0]));
+            // Restored from the official form, it is the same room.
+            let expanded = PrivateKey::Expanded(seed.official_bytes());
+            let restored = Identity::from_private_key(expanded);
+            assert_eq!(room.public_key(), restored.room().public_key());
+        }
     }
 }

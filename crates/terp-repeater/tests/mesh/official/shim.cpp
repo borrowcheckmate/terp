@@ -1,9 +1,20 @@
-// Lets the simulated mesh drive the official repeater, one node at a time.
+// Lets the simulated mesh drive the official repeater, one node at a time. It is
+// compiled once more for the official room server, with OFFICIAL_ROOM.
 #include <RNG.h> // before MyMesh.h, which has a macro with a name it uses
 
 #include "MyMesh.h"
 #include <ed_25519.h>
 
+#ifdef OFFICIAL_ROOM
+#define official_new official_room_new
+#define official_delete official_room_delete
+#define official_command official_room_command
+#define official_receive official_room_receive
+#define official_sent official_room_sent
+#define official_loop official_room_loop
+
+extern thread_local uint32_t now_ms;
+#else
 SimBoard board;
 SimRadioDriver radio_driver;
 SensorManager sensors;
@@ -16,8 +27,9 @@ RNGClass::~RNGClass() {}
 void RNGClass::rand(uint8_t *, size_t) { abort(); }
 
 // One per thread, as tests run side by side.
-static thread_local uint32_t now_ms;
+thread_local uint32_t now_ms;
 uint32_t millis() { return now_ms; }
+#endif
 
 namespace {
 
@@ -114,6 +126,7 @@ void official_command(Node *node, const char *line) {
   node->mesh.handleCommand(0, command, reply);
 }
 
+#ifndef OFFICIAL_ROOM
 // Starts with settings from an old version, which it then stores the new way.
 void official_start_with_old_prefs(const uint8_t *bytes, size_t len) {
   fs::disk.clear();
@@ -132,6 +145,7 @@ size_t official_file(const char *path, uint8_t *bytes, size_t size) {
   File file = LittleFS.open(path);
   return file ? file.readBytes(bytes, size) : 0;
 }
+#endif
 
 void official_receive(Node *node, const uint8_t *bytes, size_t len) {
   memcpy(node->radio.in, bytes, len);
@@ -151,7 +165,11 @@ size_t official_loop(Node *node, uint32_t now, bool receiving, uint8_t *packet,
   node->radio.out_len = 0;
   memcpy(packet, node->radio.out, len);
   *airtime_ms = node->radio.getEstAirtimeFor(len);
+#ifdef OFFICIAL_ROOM
+  *pending = true; // it doesn't say
+#else
   *pending = node->mesh.hasPendingWork();
+#endif
   return len;
 }
 }

@@ -11,7 +11,11 @@ use terp_repeater::{
         storage,
     },
 };
-use std::{cell::Cell, future::pending, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    future::pending,
+    rc::Rc,
+};
 
 /// The firmware a simulated node runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +32,9 @@ pub enum Firmware {
     /// The official repeater with the Dutch setup.
     #[cfg(official)]
     OfficialDutch,
+    /// The official room server with its default settings.
+    #[cfg(official)]
+    OfficialRoom,
 }
 
 impl Firmware {
@@ -38,6 +45,8 @@ impl Firmware {
             Self::Filled(_) => self,
             #[cfg(official)]
             Self::Official | Self::OfficialDutch => Self::OfficialDutch,
+            #[cfg(official)]
+            Self::OfficialRoom => self,
         }
     }
 
@@ -46,7 +55,7 @@ impl Firmware {
             Self::Ours | Self::Filled(_) => false,
             Self::OursDutch => true,
             #[cfg(official)]
-            Self::Official => false,
+            Self::Official | Self::OfficialRoom => false,
             #[cfg(official)]
             Self::OfficialDutch => true,
         }
@@ -67,15 +76,24 @@ pub const DUTCH_REGIONS: &str = include_str!("../../../../../profiles/new-repeat
 #[cfg(official)]
 pub const DUTCH_COMMANDS: &str = include_str!("../official/dutch.txt");
 
-/// What a node finds in flash and in its image.
-pub enum SimStorage {
+/// The posts a node has in flash, which it finds again after a restart.
+pub type SimPosts = Rc<RefCell<Vec<Vec<u8>>>>;
+
+pub struct SimStorage {
+    pub settings: SimSettings,
+    pub posts: SimPosts,
+}
+
+/// The settings a node finds in flash or in its image.
+#[derive(Clone, Copy)]
+pub enum SimSettings {
     Saved(&'static str),
     Filled(&'static str),
 }
 
 impl Storage for SimStorage {
     fn read(&mut self, _: &str, buffer: &mut [u8]) -> Result<usize, storage::Error> {
-        let Self::Saved(settings) = self else {
+        let SimSettings::Saved(settings) = self.settings else {
             return Err(storage::Error::NotFound);
         };
         // Every setting, as a real repeater saves them: one that is missing gets
@@ -97,10 +115,19 @@ impl Storage for SimStorage {
     }
 
     fn settings_block(&mut self) -> Vec<u8> {
-        match self {
-            Self::Saved(_) => settings_block::image(),
-            Self::Filled(text) => settings_block::filled(text.as_bytes()).unwrap(),
+        match self.settings {
+            SimSettings::Saved(_) => settings_block::image(),
+            SimSettings::Filled(text) => settings_block::filled(text.as_bytes()).unwrap(),
         }
+    }
+
+    fn posts(&mut self) -> Result<Vec<Vec<u8>>, storage::Error> {
+        Ok(self.posts.borrow().clone())
+    }
+
+    fn append_post(&mut self, post: &[u8]) -> Result<(), storage::Error> {
+        self.posts.borrow_mut().push(post.to_vec());
+        Ok(())
     }
 }
 

@@ -3,6 +3,7 @@
 //! so those survive a power cut and a failed write.
 mod old;
 pub mod partitions;
+mod posts;
 mod slots;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,8 @@ pub struct SettingsStore<F> {
     flash: F,
     area: Area,
     slots: Vec<u32>,
+    /// Where the room's posts go: flash after the slots that is free.
+    posts: posts::Log,
     writable: bool,
     block: fn() -> Vec<u8>,
 }
@@ -47,6 +50,7 @@ impl<F: NorFlash> SettingsStore<F> {
     /// For an nRF52840. `start` and `blocks` are the pages that had LittleFS,
     /// and `spare` is room for one slot that isn't in them.
     pub fn nrf(flash: F, spare: u32, start: u32, blocks: usize) -> Self {
+        let free = (blocks as u32).saturating_sub(2 * SLOT_LEN / posts::PAGE_LEN);
         Self::new(
             flash,
             Area::Nrf {
@@ -56,6 +60,7 @@ impl<F: NorFlash> SettingsStore<F> {
             },
             vec![start, start + SLOT_LEN],
         )
+        .with_post_pages(free)
     }
 
     /// For an ESP32 partition at `start`, see [`partitions`]. `old_blocks` is
@@ -79,11 +84,23 @@ impl<F: NorFlash> SettingsStore<F> {
         Self::new(flash, area, slots)
     }
 
+    /// Keeps the room's posts in the `free` pages after the last slot, or in as
+    /// many as it uses.
+    pub fn with_post_pages(mut self, free: u32) -> Self {
+        self.posts.pages = free.min(posts::MAX_PAGES);
+        self
+    }
+
     fn new(flash: F, area: Area, slots: Vec<u32>) -> Self {
+        let end = slots.last().map_or(0, |last| last + SLOT_LEN);
         Self {
             flash,
             area,
             slots,
+            posts: posts::Log {
+                start: end,
+                pages: 0,
+            },
             writable: false,
             block: settings_block::image,
         }
@@ -213,5 +230,21 @@ impl<F: NorFlash> Storage for SettingsStore<F> {
 
     fn settings_block(&mut self) -> Vec<u8> {
         (self.block)()
+    }
+
+    fn posts(&mut self) -> Result<Vec<Vec<u8>>, Error> {
+        self.posts.read(&mut self.flash)
+    }
+
+    fn append_post(&mut self, post: &[u8]) -> Result<(), Error> {
+        // Until then an earlier version's settings can still be there.
+        if !self.writable {
+            return Err(Error::NotAvailable);
+        }
+        self.posts.append(&mut self.flash, post)
+    }
+
+    fn forget_posts(&mut self) -> Result<(), Error> {
+        self.posts.erase(&mut self.flash)
     }
 }

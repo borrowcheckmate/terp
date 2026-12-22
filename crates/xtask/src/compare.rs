@@ -145,7 +145,8 @@ fn compile(compiler: &str, out: &Path, flags: &[String], files: &[PathBuf]) -> R
         .current_dir(out))
 }
 
-/// Builds the official repeater-v1.19.0 as a library for the simulator.
+/// Builds the official repeater and room server, both v1.19.0, as a library for
+/// the simulator.
 fn build_official(work: &Path, shim: &Path) -> Result<(), String> {
     fetch(
         work,
@@ -207,7 +208,7 @@ fn build_official(work: &Path, shim: &Path) -> Result<(), String> {
         work.join("arduinolibs/libraries/Crypto"),
         work.join("spiffs/src"),
     );
-    let dirs = ["objects", "ed25519", "spiffs-objects"].map(|d| work.join(d));
+    let dirs = ["objects", "ed25519", "spiffs-objects", "room-objects"].map(|d| work.join(d));
     for dir in &dirs {
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -285,10 +286,21 @@ fn build_official(work: &Path, shim: &Path) -> Result<(), String> {
         i(&include),
         i(shim),
         i(&core),
-        i(&example),
         i(&work.join("meshcore/lib/ed25519")),
         i(&crypto),
     ]);
+    // Only its own code differs. Its class has the same name as the repeater's.
+    let room = work.join("meshcore/examples/simple_room_server");
+    let mut room_flags = repeater.clone();
+    room_flags.push(i(&room));
+    room_flags.extend(flags(&[
+        "-DOFFICIAL_ROOM",
+        "-DMyMesh=RoomMesh",
+        "-DROOM_PASSWORD=\"hello\"",
+    ]));
+    let files = [room.join("MyMesh.cpp"), shim.join("shim.cpp")];
+    compile("c++", &dirs[3], &room_flags, &files)?;
+    repeater.push(i(&example));
     let mut files: Vec<PathBuf> = ["Dispatcher", "Identity", "Mesh", "Packet", "Utils"]
         .iter()
         .map(|f| core.join(format!("{f}.cpp")))
@@ -402,7 +414,7 @@ pub fn official(mode: Option<&str>) -> Result<(), String> {
         ),
         Some(other) => Err(format!("unknown mode {other}")),
         None => {
-            test(&["official::"], &[])?;
+            test(&["official::", "room::"], &[])?;
             test(
                 &["--ignored", "official_table"],
                 &[("MESH_AFTER", work.join("defaults"))],

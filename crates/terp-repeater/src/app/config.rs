@@ -6,6 +6,7 @@ use super::{
     identity::{self, Identity, PrivateKey},
     official::OfficialFiles,
     regions::{RegionError, RegionMap},
+    room::RoomSettings,
     settings_block,
 };
 use alloc::{format, string::String, vec::Vec};
@@ -85,6 +86,7 @@ pub struct AppConfig {
     channel_filter: ChannelFilter,
     direct_rate: DirectLimit,
     dc_gate: GateSettings,
+    room: RoomSettings,
     official_ident: bool,
     path_hash_mode: u8,
     tier: u8,
@@ -424,6 +426,7 @@ impl AppConfig {
             channel_filter: stored.channel_filter,
             direct_rate: stored.direct_rate,
             dc_gate: stored.dc_gate,
+            room: stored.room,
             official_ident: stored.official_ident,
             path_hash_mode: stored.path_hash_mode,
             tier: stored.tier,
@@ -686,6 +689,11 @@ impl AppConfig {
             "dc.gate" => self.dc_gate.on = defaults.dc_gate.on,
             "dc.gate.thresh" => self.dc_gate.threshold = defaults.dc_gate.threshold,
             "dc.gate.hyst" => self.dc_gate.hysteresis = defaults.dc_gate.hysteresis,
+            "room" | "room.name" | "room.password" | "room.read.only" => {
+                let default = defaults.room.get(setting).unwrap_or_default();
+                // Valid, as it was stored.
+                let _ = self.room.set(setting, default);
+            }
             "firmware.ident" => self.official_ident = defaults.official_ident,
             "path.hash.mode" => self.path_hash_mode = defaults.path_hash_mode,
             "tier" => self.tier = defaults.tier,
@@ -849,6 +857,15 @@ impl AppConfig {
 
     pub fn set_direct_rate(&mut self, rate: DirectLimit) {
         self.direct_rate = rate;
+    }
+
+    /// The room server on this board.
+    pub fn room(&self) -> &RoomSettings {
+        &self.room
+    }
+
+    pub fn room_mut(&mut self) -> &mut RoomSettings {
+        &mut self.room
     }
 
     /// `dc.gate`, and when the repeater counts as busy.
@@ -1209,6 +1226,7 @@ struct StoredAppConfig {
     channel_filter: ChannelFilter,
     direct_rate: DirectLimit,
     dc_gate: GateSettings,
+    room: RoomSettings,
     official_ident: bool,
     path_hash_mode: u8,
     duty_cycle_percent: u8,
@@ -1274,6 +1292,7 @@ impl StoredAppConfig {
             channel_filter: ChannelFilter::new(false, 0),
             direct_rate: DirectLimit::Auto,
             dc_gate: GateSettings::default(),
+            room: RoomSettings::default(),
             official_ident: true,
             path_hash_mode: 0,
             duty_cycle_percent: 0,
@@ -1339,6 +1358,7 @@ impl StoredAppConfig {
             channel_filter: config.channel_filter.clone(),
             direct_rate: config.direct_rate,
             dc_gate: config.dc_gate,
+            room: config.room.clone(),
             official_ident: config.official_ident,
             path_hash_mode: config.path_hash_mode,
             duty_cycle_percent: config.duty_cycle_percent,
@@ -1559,6 +1579,9 @@ fn decode_config_layer(
             "dc.gate" => config.dc_gate.on = parse_on_off(&value)?,
             "dc.gate.thresh" => config.dc_gate.threshold = GateSettings::parse_threshold(&value)?,
             "dc.gate.hyst" => config.dc_gate.hysteresis = GateSettings::parse_hysteresis(&value)?,
+            "room" | "room.name" | "room.password" | "room.read.only" => {
+                config.room.set(key, &value)?;
+            }
             "firmware.ident" => config.official_ident = super::ident::parse(&value)?,
             "loop.detect" => {
                 config.loop_detection = LoopDetection::parse(&value)?;
@@ -1879,6 +1902,7 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
     if gate.hysteresis != default_gate.hysteresis {
         let _ = writeln!(&mut out, "dc.gate.hyst={}", gate.hysteresis);
     }
+    config.room.write(Some(&defaults.room), true, &mut out);
     if config.official_ident != defaults.official_ident {
         let _ = writeln!(
             &mut out,
@@ -2062,6 +2086,7 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     let _ = writeln!(&mut out, "dc.gate={}", on_off(config.dc_gate.on));
     let _ = writeln!(&mut out, "dc.gate.thresh={}", config.dc_gate.threshold);
     let _ = writeln!(&mut out, "dc.gate.hyst={}", config.dc_gate.hysteresis);
+    config.room.write(None, redact_secrets, &mut out);
     let _ = writeln!(
         &mut out,
         "firmware.ident={}",
@@ -2161,6 +2186,7 @@ pub enum ConfigError {
     UnknownSetting,
     InvalidName,
     InvalidPassword,
+    InvalidRoomSetting,
     InvalidAcl,
     InvalidLatitude,
     InvalidLongitude,
@@ -2191,6 +2217,9 @@ impl fmt::Display for ConfigError {
             ConfigError::UnknownSetting => f.write_str("unknown setting"),
             ConfigError::InvalidAcl => f.write_str("invalid ACL rule or config full"),
             ConfigError::InvalidName => f.write_str("invalid name"),
+            ConfigError::InvalidRoomSetting => f.write_str(
+                "expected room on|off, room.name, room.password (at most 15 bytes) or room.read.only on|off",
+            ),
             ConfigError::InvalidPassword => {
                 f.write_str("password too long (the app sends at most 15 bytes)")
             }
@@ -2223,7 +2252,7 @@ impl From<RegionError> for ConfigError {
     }
 }
 
-fn fit_node_name(input: &str) -> Result<String, ConfigError> {
+pub(super) fn fit_node_name(input: &str) -> Result<String, ConfigError> {
     let input = input.trim();
     if input.is_empty() {
         return Err(ConfigError::InvalidName);

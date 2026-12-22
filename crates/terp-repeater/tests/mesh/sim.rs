@@ -30,7 +30,7 @@ pub mod official;
 #[cfg(official)]
 use firmware::DUTCH_COMMANDS;
 pub use firmware::Firmware;
-use firmware::{DUTCH_REGIONS, NO_REGIONS, SimStorage, run_repeater};
+use firmware::{DUTCH_REGIONS, NO_REGIONS, SimPosts, SimSettings, SimStorage, run_repeater};
 
 const SNR_QUARTERS: i16 = 20;
 const RSSI: i16 = -90;
@@ -199,11 +199,13 @@ struct SimRadio {
 
 impl SimRadio {
     fn new(world: Rc<World>, node: usize) -> Self {
+        // One that restarts didn't hear what was sent before.
+        let next = world.sent.borrow().len();
         Self {
             world,
             node,
             config: None,
-            next: 0,
+            next,
             handled: BTreeSet::new(),
             inbox: VecDeque::new(),
         }
@@ -419,6 +421,8 @@ pub struct Mesh {
     pub world: Rc<World>,
     nodes: Vec<Pin<Box<dyn Future<Output = ()>>>>,
     consoles: Vec<SimConsole>,
+    posts: Vec<SimPosts>,
+    seed: u32,
     /// How many transmissions belong to startup.
     pub started: usize,
     /// Whether messages have to be sent in the Dutch region.
@@ -456,6 +460,7 @@ impl Mesh {
             .extend(snr.iter().map(|&((a, b), snr)| ((a.min(b), a.max(b)), snr)));
         world.seed.set(seed);
         let consoles: Vec<_> = (0..repeaters).map(|_| SimConsole::default()).collect();
+        let posts: Vec<_> = (0..repeaters).map(|_| SimPosts::default()).collect();
         let nodes = consoles
             .iter()
             .zip(firmware)
@@ -464,21 +469,23 @@ impl Mesh {
                 |(node, (console, firmware))| -> Pin<Box<dyn Future<Output = ()>>> {
                     let (world, console) = (world.clone(), console.clone());
                     match firmware {
-                        Firmware::Ours => {
-                            let storage = SimStorage::Saved(NO_REGIONS);
-                            Box::pin(run_repeater(world, node, seed, console, storage))
-                        }
-                        Firmware::OursDutch => {
-                            let storage = SimStorage::Saved(DUTCH_REGIONS);
-                            Box::pin(run_repeater(world, node, seed, console, storage))
-                        }
-                        Firmware::Filled(text) => {
-                            let storage = SimStorage::Filled(text);
-                            Box::pin(run_repeater(world, node, seed, console, storage))
-                        }
                         #[cfg(official)]
                         Firmware::Official | Firmware::OfficialDutch => {
-                            Box::pin(official::run(world, node, seed, console))
+                            Box::pin(official::run(world, node, seed, console, false))
+                        }
+                        #[cfg(official)]
+                        Firmware::OfficialRoom => {
+                            Box::pin(official::run(world, node, seed, console, true))
+                        }
+                        _ => {
+                            let settings = match firmware {
+                                Firmware::OursDutch => SimSettings::Saved(DUTCH_REGIONS),
+                                Firmware::Filled(text) => SimSettings::Filled(text),
+                                _ => SimSettings::Saved(NO_REGIONS),
+                            };
+                            let posts = posts[node].clone();
+                            let storage = SimStorage { settings, posts };
+                            Box::pin(run_repeater(world, node, seed, console, storage))
                         }
                     }
                 },
@@ -488,6 +495,8 @@ impl Mesh {
             world,
             nodes,
             consoles,
+            posts,
+            seed,
             started: 0,
             dutch: firmware.iter().any(|firmware| firmware.is_dutch()),
         };
@@ -504,6 +513,24 @@ impl Mesh {
         mesh.run_ms(60_000);
         mesh.started = mesh.world.sent.borrow().len();
         mesh
+    }
+
+    /// Starts one of our repeaters again, with only what it had in flash. That
+    /// is its posts, as the simulated flash doesn't keep new settings.
+    pub fn restart(&mut self, node: usize) {
+        let storage = SimStorage {
+            settings: SimSettings::Saved(NO_REGIONS),
+            posts: self.posts[node].clone(),
+        };
+        let console = self.consoles[node].clone();
+        self.nodes[node] = Box::pin(run_repeater(
+            self.world.clone(),
+            node,
+            self.seed,
+            console,
+            storage,
+        ));
+        self.run_ms(60_000);
     }
 
     pub fn run_ms(&mut self, duration_ms: u64) {

@@ -10,7 +10,7 @@ use crate::companion::{Companion, Contact, REPEATER, Transport};
 
 /// Settings that both firmwares may know. Secrets are left out: they would
 /// end up in a file on this computer.
-pub const SETTINGS: [&str; 47] = [
+pub const SETTINGS: [&str; 50] = [
     "name",
     "radio",
     "tx",
@@ -55,13 +55,16 @@ pub const SETTINGS: [&str; 47] = [
     "dc.gate",
     "dc.gate.thresh",
     "dc.gate.hyst",
+    "room",
+    "room.name",
+    "room.read.only",
     "advert.limit",
     "radio.preamble",
     "ntp",
 ];
 /// `get` keys deliberately not copied: secrets, what `radio` already holds,
 /// and read-only status. A test checks cli.rs against both lists.
-pub const NOT_COPIED: [&str; 7] = [
+pub const NOT_COPIED: [&str; 9] = [
     "public.key",
     "prv.key",
     "password",
@@ -69,6 +72,8 @@ pub const NOT_COPIED: [&str; 7] = [
     "freq",
     "status",
     "dc.gate.status",
+    "room.password",
+    "room.status",
 ];
 /// Read with `filter …`, written back as `filter …` lines.
 const FILTERS: [&str; 3] = ["malformed", "age", "rate"];
