@@ -3,6 +3,7 @@
 import { fillSettings, readSettings } from './firmware-settings.mjs';
 import { installPanel, wifiPanel } from './install-ui.mjs';
 import { BOARDS, KINDS, loadIndex, publishedFile, releaseFile } from './install.mjs';
+import { label, places, suggest } from './nl-regions.mjs';
 import { describePower } from './power.mjs';
 import * as setup from './setup.mjs';
 
@@ -33,6 +34,7 @@ let profiles;
 let image; // The file chosen by hand: its bytes and what it is.
 let unreadable = ''; // Why the chosen file could not be read.
 let chosen = 0;
+let suggested = ''; // The commands the page put in the field, to tell them from the owner's.
 let url;
 
 const show = (id, text) => { $(id).textContent = text; };
@@ -190,6 +192,23 @@ async function choose() {
   }
 }
 
+/** Puts our commands for the Dutch regions in the field, unless the owner typed there. */
+function suggestRegions() {
+  const field = $('paste');
+  if (field.value.trim() && field.value !== suggested) {
+    show('suggest-note', 'The commands field has your own text. Empty it first, then try again.');
+    return;
+  }
+  const answers = { place: $('place').value, lat: $('lat').value, lon: $('lon').value };
+  const { text, note, error } = suggest(answers, setup.countries(profiles).nl.regions);
+  show('suggest-note', error ?? note);
+  // After an error an earlier suggestion would be for the wrong place.
+  suggested = field.value = text ?? '';
+  forget();
+  clearProblems();
+  preview();
+}
+
 /** The settings text, or `null` after showing what is wrong. */
 function check() {
   const answers = { country: country(), device: device() };
@@ -300,6 +319,14 @@ try {
     $('own').querySelector('summary').hidden = false;
   }
   listDevices();
+  $('places').replaceChildren(...places.map((place) => new Option(label(place))));
+  $('suggest').addEventListener('click', suggestRegions);
+  // Enter would make the file.
+  $('place').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    suggestRegions();
+  });
   show(
     'lowVoltage-text',
     `Low-voltage protection: sleep below ${profileDefault('lowvoltage.sleep')} V and wake above ` +
@@ -318,6 +345,8 @@ try {
     clearProblems();
     if (event.target.name === 'device') pickDevice();
     else if (Object.hasOwn(setup.defaultsFor(device()), event.target.id)) changed.add(event.target.id);
+    // Dutch regions must not stay behind in a repeater for another country.
+    if (event.target.name === 'country' && country() !== 'nl' && $('paste').value === suggested) $('paste').value = '';
     preview();
   });
   form.addEventListener('submit', make);

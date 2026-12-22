@@ -243,9 +243,19 @@
 
   <fieldset>
     <legend><b>6</b> Regions</legend>
-    <p data-country="nl">A repeater passes on messages for its regions. Look up your place in the
-      <a href="https://meshcore.envoyage.io/regions/" target="_blank" rel="noopener noreferrer">Envoyage region tool (new tab)</a> or the
-      <a href="https://dashboard-elburg.f3dp.nl/region-configurator/" target="_blank" rel="noopener noreferrer">Elburg region configurator (new tab)</a>, copy the commands and paste them here.</p>
+    <div data-country="nl">
+      <p>A repeater passes on messages for its regions. The page can suggest them for where yours stands, without asking any server.</p>
+      <div class="field">
+        <label for="place">Your town or village <span>(leave empty to use the location above)</span></label>
+        <input id="place" list="places" aria-describedby="suggest-note">
+        <datalist id="places"></datalist>
+      </div>
+      <button class="second" type="button" id="suggest">Suggest regions</button>
+      <p id="suggest-note" role="status"></p>
+      <p>You can change the commands below, or paste those of the
+        <a href="https://meshcore.envoyage.io/regions/" target="_blank" rel="noopener noreferrer">Envoyage region tool (new tab)</a> or the
+        <a href="https://dashboard-elburg.f3dp.nl/region-configurator/" target="_blank" rel="noopener noreferrer">Elburg region configurator (new tab)</a>.</p>
+    </div>
     <p data-country="uk">These settings are for a mesh without regions, so you can skip this. If your mesh does use them, paste its commands here.</p>
     <label for="paste">Commands <span>(optional)</span></label>
     <textarea id="paste" rows="6" spellcheck="false" autocapitalize="off" aria-describedby="regions paste-error"></textarea>
