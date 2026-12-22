@@ -108,7 +108,10 @@ async fn test_rx<P: Platform, S: Storage>(
     let described = trace::describe(&packet);
     let node_hash = context.node_hash().await;
     // As `handle_rx_event` decides, without answering or learning anything.
-    let verdict = if packet.route_type.is_flood() && cli::is_for_this_node(&packet, context).await {
+    let verdict = if packet.route_type.is_flood()
+        && (cli::is_for_this_node(&packet, context).await
+            || super::room::is_for_room(&packet, context))
+    {
         trace::Verdict::ForThisNode
     } else {
         super::apply_repeater_rules(context, packet, snr_quarters, &node_hash, true).await

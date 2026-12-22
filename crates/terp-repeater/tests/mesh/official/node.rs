@@ -1,5 +1,5 @@
-//! Runs the official MeshCore repeater as a node, through `shim.cpp`. It is only
-//! built by `cargo xtask compare-official`.
+//! Runs the official MeshCore repeater or room server as a node, through
+//! `shim.cpp`. It is only built by `cargo xtask compare-official`.
 use super::{SimRadio, World, identity_seed, random_seed};
 use crate::console::SimConsole;
 use std::{
@@ -50,17 +50,61 @@ unsafe extern "C" {
     ) -> usize;
 }
 
-struct Official(*mut Node);
+unsafe extern "C" {
+    fn official_room_new(seed: *const u8, random: u32) -> *mut Node;
+    fn official_room_delete(node: *mut Node);
+    fn official_room_command(node: *mut Node, line: *const c_char);
+    fn official_room_receive(node: *mut Node, bytes: *const u8, len: usize);
+    fn official_room_sent(node: *mut Node);
+    fn official_room_loop(
+        node: *mut Node,
+        now: u32,
+        receiving: bool,
+        packet: *mut u8,
+        airtime_ms: *mut u32,
+        pending: *mut bool,
+    ) -> usize;
+}
+
+/// How to run one of the two.
+struct Calls {
+    new: unsafe extern "C" fn(*const u8, u32) -> *mut Node,
+    delete: unsafe extern "C" fn(*mut Node),
+    command: unsafe extern "C" fn(*mut Node, *const c_char),
+    receive: unsafe extern "C" fn(*mut Node, *const u8, usize),
+    sent: unsafe extern "C" fn(*mut Node),
+    main_loop: unsafe extern "C" fn(*mut Node, u32, bool, *mut u8, *mut u32, *mut bool) -> usize,
+}
+
+static REPEATER: Calls = Calls {
+    new: official_new,
+    delete: official_delete,
+    command: official_command,
+    receive: official_receive,
+    sent: official_sent,
+    main_loop: official_loop,
+};
+
+static ROOM: Calls = Calls {
+    new: official_room_new,
+    delete: official_room_delete,
+    command: official_room_command,
+    receive: official_room_receive,
+    sent: official_room_sent,
+    main_loop: official_room_loop,
+};
+
+struct Official(*mut Node, &'static Calls);
 
 impl Drop for Official {
     fn drop(&mut self) {
-        unsafe { official_delete(self.0) }
+        unsafe { (self.1.delete)(self.0) }
     }
 }
 
 /// The files it has written after these commands.
 pub fn files_after(seed: [u8; 32], commands: &[&str], paths: &[&str]) -> Vec<Vec<u8>> {
-    let node = Official(unsafe { official_new(seed.as_ptr(), 1) });
+    let node = Official(unsafe { official_new(seed.as_ptr(), 1) }, &REPEATER);
     unsafe { official_save_identity(node.0) };
     for command in commands {
         let command = CString::new(*command).unwrap();
@@ -129,9 +173,11 @@ fn file(path: &str) -> Vec<u8> {
     bytes
 }
 
-pub async fn run(world: Rc<World>, node: usize, seed: u32, console: SimConsole) {
+pub async fn run(world: Rc<World>, node: usize, seed: u32, console: SimConsole, room: bool) {
+    let calls = if room { &ROOM } else { &REPEATER };
     let identity = identity_seed(seed, node);
-    let official = Official(unsafe { official_new(identity.as_ptr(), random_seed(seed, node)) });
+    let new = unsafe { (calls.new)(identity.as_ptr(), random_seed(seed, node)) };
+    let official = Official(new, calls);
     let mut radio = SimRadio::new(world.clone(), node);
     let mut line = Vec::new();
     // When its transmission ends, and when its radio last started to listen.
@@ -143,7 +189,7 @@ pub async fn run(world: Rc<World>, node: usize, seed: u32, console: SimConsole) 
         while let Some(byte) = console.0.borrow_mut().pop_front() {
             if byte == b'\r' {
                 let command = CString::new(std::mem::take(&mut line)).unwrap();
-                unsafe { official_command(official.0, command.as_ptr()) };
+                unsafe { (calls.command)(official.0, command.as_ptr()) };
                 next_loop = now;
             } else {
                 line.push(byte);
@@ -152,14 +198,14 @@ pub async fn run(world: Rc<World>, node: usize, seed: u32, console: SimConsole) 
         if sending_until.is_some_and(|end| end <= now) {
             sending_until = None;
             listening_since = now;
-            unsafe { official_sent(official.0) };
+            unsafe { (calls.sent)(official.0) };
             next_loop = now;
         }
         radio.collect();
         while now >= next_loop || !radio.inbox.is_empty() {
             if let Some(index) = radio.inbox.pop_front() {
                 let bytes = &world.sent.borrow()[index].bytes;
-                unsafe { official_receive(official.0, bytes.as_ptr(), bytes.len()) };
+                unsafe { (calls.receive)(official.0, bytes.as_ptr(), bytes.len()) };
             }
             // Its radio reports a packet from the preamble on, if it was
             // listening then. It doesn't scan the channel by default.
@@ -178,7 +224,7 @@ pub async fn run(world: Rc<World>, node: usize, seed: u32, console: SimConsole) 
             let mut packet = [0; 255];
             let (mut airtime_ms, mut pending) = (0, false);
             let len = unsafe {
-                official_loop(
+                (calls.main_loop)(
                     official.0,
                     now as u32,
                     receiving,

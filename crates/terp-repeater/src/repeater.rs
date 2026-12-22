@@ -1,6 +1,6 @@
 //! Starts the repeater on a board's devices and runs its tasks.
 use crate::{
-    app::{self, AppContext, battery, cli, config::AppConfig, periodic, ui},
+    app::{self, AppContext, battery, cli, config::AppConfig, periodic, room, ui},
     memory::MemoryProfile,
     platform::{Battery, Platform, Radio, StatusDisplay, Storage, led::Led, sensors::Sensors},
     watchdog::Health,
@@ -121,7 +121,7 @@ where
             ui::run(display, button, led, context),
             cli::serve_console(console, context),
             app::handler_loop(context, &health),
-            periodic::run(context, sensors),
+            join(periodic::run(context, sensors), room::run(context)),
             radio_task(radio, context, &health),
         );
         let all_tasks = join3(repeater_tasks, board_task, health.monitor(&mut feed));

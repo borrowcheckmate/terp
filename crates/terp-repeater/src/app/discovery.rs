@@ -1,5 +1,5 @@
 use crate::{
-    app::{AppContext, config::AppConfig},
+    app::{AppContext, config::AppConfig, identity::Identity},
     platform::{Platform, Storage},
 };
 use alloc::{string::String, vec::Vec};
@@ -17,12 +17,67 @@ pub fn response_delay_ms(airtime_ms: u32, random: u32) -> u32 {
     random % airtime_ms.saturating_mul(10).saturating_add(1)
 }
 
+/// Who an advert is of.
+struct Advertiser<'a> {
+    identity: &'a Identity,
+    node_type: AdvertNodeType,
+    name: String,
+}
+
+impl<'a> Advertiser<'a> {
+    fn repeater(config: &'a AppConfig) -> Self {
+        Self {
+            identity: config.identity(),
+            node_type: AdvertNodeType::Repeater,
+            name: String::from(config.node_name()),
+        }
+    }
+
+    fn room(config: &AppConfig, identity: &'a Identity) -> Option<Self> {
+        let room = config.room();
+        room.on.then(|| Self {
+            identity,
+            node_type: AdvertNodeType::Room,
+            name: room.shown_name(config.node_name()),
+        })
+    }
+}
+
 pub fn zero_hop_advert(config: &AppConfig, timestamp: u32) -> Option<Vec<u8>> {
-    advert(config, RouteType::Direct, timestamp)
+    advert(config, &Advertiser::repeater(config), false, timestamp)
 }
 
 pub fn flood_advert(config: &AppConfig, timestamp: u32) -> Option<Vec<u8>> {
-    let mut packet = advert_packet(config, RouteType::Flood, timestamp)?;
+    advert(config, &Advertiser::repeater(config), true, timestamp)
+}
+
+/// The advert of the room on this board, unless it is off.
+pub fn room_advert(
+    config: &AppConfig,
+    identity: &Identity,
+    flood: bool,
+    timestamp: u32,
+) -> Option<Vec<u8>> {
+    advert(
+        config,
+        &Advertiser::room(config, identity)?,
+        flood,
+        timestamp,
+    )
+}
+
+fn advert(
+    config: &AppConfig,
+    advertiser: &Advertiser,
+    flood: bool,
+    timestamp: u32,
+) -> Option<Vec<u8>> {
+    if !flood {
+        return advert_packet(config, advertiser, RouteType::Direct, timestamp)?
+            .encode()
+            .ok();
+    }
+    let mut packet = advert_packet(config, advertiser, RouteType::Flood, timestamp)?;
     let default_region = config
         .regions()
         .default_region()
@@ -41,27 +96,28 @@ pub fn flood_advert(config: &AppConfig, timestamp: u32) -> Option<Vec<u8>> {
     packet.encode().ok()
 }
 
-fn advert(config: &AppConfig, route_type: RouteType, timestamp: u32) -> Option<Vec<u8>> {
-    advert_packet(config, route_type, timestamp)?.encode().ok()
-}
-
-fn advert_packet(config: &AppConfig, route_type: RouteType, timestamp: u32) -> Option<Packet> {
+fn advert_packet(
+    config: &AppConfig,
+    advertiser: &Advertiser,
+    route_type: RouteType,
+    timestamp: u32,
+) -> Option<Packet> {
     info!(
         "Advert: sending {} name={}",
         route_type_name(route_type),
-        config.node_name()
+        advertiser.name
     );
 
     let location = config.location();
     let app_data = AdvertAppData {
-        node_type: AdvertNodeType::Repeater,
+        node_type: advertiser.node_type,
         location,
         feature1: None,
         feature2: None,
-        name: advert_name(config.node_name(), location.is_some()),
+        name: advert_name(&advertiser.name, location.is_some()),
     };
     let app_data_bytes = app_data.encode().ok()?;
-    let public_key = *config.identity().public_key();
+    let public_key = *advertiser.identity.public_key();
 
     let mut signed_message = Vec::new();
     signed_message.extend_from_slice(&public_key);
@@ -75,7 +131,7 @@ fn advert_packet(config: &AppConfig, route_type: RouteType, timestamp: u32) -> O
         payload: Payload::Advert(AdvertPayload {
             public_key,
             timestamp,
-            signature: config.identity().sign(&signed_message),
+            signature: advertiser.identity.sign(&signed_message),
             app_data: Some(app_data),
         }),
     })

@@ -291,6 +291,39 @@ it has been busy or quiet; and how many floods the gate has dropped since startu
 Dutch MeshCore gates in steps, from the widest region down to its own, because its regions can lie
 within each other. Here they can't, so there is one step: everything but the own region.
 
+### Room server
+
+A room is a message board that anyone with its password can read and post on with the MeshCore app.
+Terp can run one next to the repeater, on the same board. To the app it is a node of its own, with
+its own name and key. It is off by default.
+
+| Command | Default | Accepted values | What it does |
+| --- | --- | --- | --- |
+| `set room <state>` | `off` | `on`, `off` | Opens or closes the room. |
+| `set room.name <name>` | Empty: the repeater's name with ` Room` after it | As `set name` | The name in the app. |
+| `set room.password <password>` | `hello` | At most 15 bytes | Lets someone read and post. Empty lets everyone in. `hello` is the default of the official firmware, so choose your own. |
+| `set room.read.only <state>` | `off` | `on`, `off` | Lets anyone with a wrong password read, but not post. |
+
+After `set room on`, send `advert` so that the room shows up in the app. It advertises together with
+the repeater from then on. The repeater's password makes someone an admin of the room, who can give
+the repeater's commands there. Access rules set with `set acl` also hold for the room. A new room
+password, or a change of `room.read.only`, logs everyone but admins out.
+
+`room.post <text>` posts as the room itself. `get room.status` shows, for example,
+`> open, key 1a2b3c4d, members 3, posts 12, received 5, sent 9`: how many are logged in, how many
+posts it has, and how many it received and sent since startup.
+
+It works as the official room server does, with the same limits: the last 32 posts of up to 151
+bytes, and 32 members, of whom it forgets the one it heard longest ago. Someone who was away gets
+the posts they missed after logging in again. These things differ:
+
+* Posts are kept when the repeater restarts, in flash next to the settings. A Heltec T096 has less
+  room there and keeps at least the last 20. `erase config` erases them. Members have to log in again.
+* The repeater goes first: a post waits until nothing else has to be sent, and the room is on air
+  at most a tenth of the time.
+* Someone can post 60 messages at once, and then one a minute.
+* The room's key follows from the repeater's, so a backup of `prv.key` covers both.
+
 ### Low voltage
 
 Low-voltage protection can help solar-powered repeaters avoid brownouts by putting the repeater into deep sleep when the battery voltage falls below the sleep threshold. It wakes when voltage reaches the wake threshold. 

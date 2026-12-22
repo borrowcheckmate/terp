@@ -222,12 +222,12 @@ pub fn encode_path_response_packet(
     })
 }
 
-enum PayloadKindForEncoding {
+pub(super) enum PayloadKindForEncoding {
     Response,
     TextMessage,
 }
 
-fn encode_direct_payload(
+pub(super) fn encode_direct_payload(
     kind: PayloadKindForEncoding,
     shared_secret: &[u8; 32],
     requester_public_key: &[u8; 32],
@@ -290,6 +290,17 @@ fn encrypt_payload(shared_secret: &[u8; 32], plaintext: &[u8]) -> Option<([u8; 2
     }
 
     Some((mac_for_ciphertext(shared_secret, &ciphertext)?, ciphertext))
+}
+
+/// The plaintext of a message between two nodes, if its MAC checks out.
+pub(super) fn open_direct(
+    shared_secret: &[u8; 32],
+    payload: &DirectEncryptedPayload,
+) -> Option<Vec<u8>> {
+    if !payload.has_complete_ciphertext_blocks() || !verify_direct_mac(shared_secret, payload) {
+        return None;
+    }
+    decrypt_payload(shared_secret, &payload.ciphertext)
 }
 
 /// The plaintext of a group message, if its MAC checks out under `key`.

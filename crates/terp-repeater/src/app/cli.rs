@@ -34,6 +34,8 @@ const TELEM_PERM_ENVIRONMENT: u8 = 0x04;
 const REQ_TYPE_GET_NEIGHBOURS: u8 = 0x06;
 const REQ_TYPE_GET_OWNER_INFO: u8 = 0x07;
 const REPEATER_STATS_LEN: usize = 56;
+/// How much of that a room's status starts with.
+const ROOM_STATS_SHARED_LEN: usize = 48;
 
 pub struct Cli {
     line: [u8; LINE_BUFFER_LEN],
@@ -244,24 +246,7 @@ pub async fn handle_remote_packet<P: Platform, S: Storage>(
         return None;
     }
 
-    let reply_region = context
-        .with_config(|config| {
-            let regions = config.regions();
-            // Direct requests have no accumulated reverse path. If the reply
-            // must flood, use the default scope for an unscoped request. With
-            // no default, originate an unscoped reply even if unscoped forwarding
-            // is denied, matching the official firmware's reply fallback.
-            if packet.route_type.is_direct() && !packet.route_type.has_transport_codes() {
-                Some(
-                    regions
-                        .default_region()
-                        .unwrap_or_else(|| regions.wildcard()),
-                )
-            } else {
-                regions.match_reply_region(packet)
-            }
-        })
-        .await;
+    let reply_region = reply_region(packet, context).await;
     if packet.route_type.is_flood() && reply_region.is_none() {
         return None;
     }
@@ -296,11 +281,45 @@ pub async fn handle_remote_packet<P: Platform, S: Storage>(
         Payload::TextMessage(payload) => handle_authenticated_text_message(payload, context).await,
         _ => None,
     }?;
+    scope_reply(response, reply_region, context).await
+}
+
+/// The region that a reply to `packet` goes in if it has to flood. `None` if
+/// the packet is in one that is unknown or denied.
+pub(super) async fn reply_region<P: Platform, S: Storage>(
+    packet: &Packet,
+    context: &AppContext<P, S>,
+) -> Option<super::regions::RegionEntry> {
+    context
+        .with_config(|config| {
+            let regions = config.regions();
+            // Direct requests have no accumulated reverse path. If the reply
+            // must flood, use the default scope for an unscoped request. With
+            // no default, originate an unscoped reply even if unscoped forwarding
+            // is denied, matching the official firmware's reply fallback.
+            if packet.route_type.is_direct() && !packet.route_type.has_transport_codes() {
+                Some(
+                    regions
+                        .default_region()
+                        .unwrap_or_else(|| regions.wildcard()),
+                )
+            } else {
+                regions.match_reply_region(packet)
+            }
+        })
+        .await
+}
+
+pub(super) async fn scope_reply<P: Platform, S: Storage>(
+    response: Vec<u8>,
+    region: Option<super::regions::RegionEntry>,
+    context: &AppContext<P, S>,
+) -> Option<Vec<u8>> {
     let mut reply = Packet::decode(&response).ok()?;
     if !reply.route_type.is_flood() {
         return Some(response);
     }
-    let region = reply_region?;
+    let region = region?;
     context
         .with_config(|config| config.regions().apply_scope(&mut reply, &region))
         .await
@@ -474,29 +493,64 @@ async fn handle_authenticated_text_message<P: Platform, S: Storage>(
         return None;
     }
 
-    let command = core::str::from_utf8(&plaintext.message).ok()?.trim();
-    let (correlation_prefix, command) = split_cli_correlation_prefix(command);
+    answer_command(
+        core::str::from_utf8(&plaintext.message).ok()?,
+        CliRequest::remote_from(
+            cli_privilege_for_remote(Some(decrypted.privilege)),
+            plaintext.timestamp,
+            decrypted.sender_pubkey,
+        ),
+        plaintext.timestamp,
+        (
+            &decrypted.shared_secret,
+            &decrypted.sender_pubkey,
+            &responder_public_key,
+        ),
+        decrypted.reply_route,
+        context,
+    )
+    .await
+}
+
+/// The secret, and the public keys of who asks and who answers.
+type Keys<'a> = (&'a [u8; 32], &'a [u8; 32], &'a [u8; 32]);
+
+/// A command that an admin sent to the room.
+pub(super) async fn answer_admin<P: Platform, S: Storage>(
+    text: &str,
+    timestamp: u32,
+    keys: Keys<'_>,
+    reply_route: ReplyRoute,
+    context: &AppContext<P, S>,
+) -> Option<Vec<u8>> {
+    let request = CliRequest::remote_from(CliPrivilege::PasswordedRemote, timestamp, *keys.1);
+    answer_command(text, request, timestamp, keys, reply_route, context).await
+}
+
+async fn answer_command<P: Platform, S: Storage>(
+    text: &str,
+    request: CliRequest,
+    timestamp: u32,
+    (secret, requester, responder): Keys<'_>,
+    reply_route: ReplyRoute,
+    context: &AppContext<P, S>,
+) -> Option<Vec<u8>> {
+    let (correlation_prefix, command) = split_cli_correlation_prefix(text.trim());
     if command.is_empty() {
         return None;
     }
-
-    let request = CliRequest::remote_from(
-        cli_privilege_for_remote(Some(decrypted.privilege)),
-        plaintext.timestamp,
-        decrypted.sender_pubkey,
-    );
     let mut response = handle_command(command, context, request).await?;
     if let Some(prefix) = correlation_prefix {
         response.text.insert_str(0, prefix);
     }
     let reply = encode_remote_cli_reply(
         context,
-        &decrypted.shared_secret,
-        &decrypted.sender_pubkey,
-        &responder_public_key,
-        plaintext.timestamp,
+        secret,
+        requester,
+        responder,
+        timestamp,
         response.text,
-        decrypted.reply_route,
+        reply_route,
     )?;
     context.set_remote_reply_action(response.post_reply);
     Some(reply)
@@ -784,6 +838,38 @@ fn repeater_features(repeat_enabled: bool) -> u8 {
     if repeat_enabled { 0 } else { 0x80 }
 }
 
+/// The room's answer to a request for its status or sensors. Its status ends
+/// with how many posts it got and sent, where a repeater's has other counters.
+pub(super) fn room_response<P: Platform, S: Storage>(
+    timestamp: u32,
+    request: &[u8],
+    is_admin: bool,
+    posts: [u16; 2],
+    context: &AppContext<P, S>,
+) -> Option<Vec<u8>> {
+    match *request.first()? {
+        REQ_TYPE_GET_STATUS => {
+            let mut response = timestamp.to_le_bytes().to_vec();
+            encode_status_binary_response(context.status(), &mut response);
+            response.truncate(4 + ROOM_STATS_SHARED_LEN);
+            for count in posts {
+                response.extend_from_slice(&count.to_le_bytes());
+            }
+            Some(response)
+        }
+        REQ_TYPE_GET_TELEMETRY_DATA => {
+            let masked = request.get(1).copied().unwrap_or(0);
+            Some(telemetry_response(
+                timestamp,
+                context.status().battery_millivolts,
+                &context.sensor_readings.borrow(),
+                if is_admin { !masked } else { 0 },
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn encode_status_binary_response(status: super::Status, out: &mut Vec<u8>) {
     let response_start = out.len();
     out.resize(response_start + REPEATER_STATS_LEN, 0);
@@ -882,6 +968,11 @@ async fn handle_command<P: Platform, S: Storage>(
 
     if let Some(arguments) = command.strip_prefix("filter ") {
         let output = handle_filter_command(arguments, context).await;
+        return Some(command_response(request, output));
+    }
+
+    if let Some(text) = command.strip_prefix("room.post") {
+        let output = super::room::post_as_room(text.trim(), context).await;
         return Some(command_response(request, output));
     }
 
@@ -1109,7 +1200,10 @@ async fn handle_command<P: Platform, S: Storage>(
                 let packet = context
                     .with_config(|config| super::discovery::zero_hop_advert(config, now))
                     .await;
-                enqueue_command_packet(context, packet, "OK - zerohop advert sent").await
+                let output =
+                    enqueue_command_packet(context, packet, "OK - zerohop advert sent").await;
+                super::room::advertise(false, context).await;
+                output
             }
         }
         "advert" => {
@@ -1120,7 +1214,9 @@ async fn handle_command<P: Platform, S: Storage>(
                 let packet = context
                     .with_config(|config| super::discovery::flood_advert(config, now))
                     .await;
-                enqueue_command_packet(context, packet, "OK - Advert sent").await
+                let output = enqueue_command_packet(context, packet, "OK - Advert sent").await;
+                super::room::advertise(true, context).await;
+                output
             }
         }
         "discover.neighbours" | "discover.neighbors" => {
@@ -1412,6 +1508,13 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .with_config(|config| format!("> {}", super::ident::text(config.official_ident())))
                 .await
         }
+        "room" | "room.name" | "room.password" | "room.read.only" => {
+            let key = config;
+            context
+                .with_config(|config| format!("> {}", config.room().get(key).unwrap_or_default()))
+                .await
+        }
+        "room.status" => context.room.borrow().status(),
         "dc.gate" => {
             context
                 .with_config(|config| format!("> {}", on_off_text(config.dc_gate().on)))
@@ -1888,6 +1991,9 @@ async fn handle_set_command<P: Platform, S: Storage>(
             Ok(()) => format!("OK - path.hash.mode now: {}", mode),
             Err(error) => format!("Error: {}", error),
         };
+    }
+    if let Some(output) = super::room::set(config, context).await {
+        return output;
     }
     if let Some(value) = config.strip_prefix("dc.gate.thresh ").map(str::trim) {
         let Some(threshold) = super::busy::GateSettings::parse_threshold(value) else {

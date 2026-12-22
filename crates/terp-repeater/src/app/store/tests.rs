@@ -1,5 +1,6 @@
 mod coredump;
 mod flash;
+mod posts;
 
 use super::{old::options, *};
 use crate::app::{
@@ -25,7 +26,7 @@ const OFFICIAL_LEN: usize = 8 * PAGE;
 const NRF_IMAGE: &[u8] = include_bytes!("../../../tests/official-nrf.img");
 const ESP_IMAGE: &[u8] = include_bytes!("../../../tests/official-esp.img");
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Nrf,
     Esp,

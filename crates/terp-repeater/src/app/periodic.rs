@@ -59,6 +59,7 @@ pub(crate) async fn startup_advert<P: Platform, S: Storage>(context: &AppContext
         })
         .await;
     send_advert(context, packet, "startup zero-hop").await;
+    super::room::advertise(false, context).await;
 }
 
 /// The official firmware always sends it; `0 = never` here means never, even at startup.
@@ -105,6 +106,7 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
                 })
                 .await;
             send_advert(context, packet, "flood").await;
+            super::room::advertise(true, context).await;
         }
         if zero_hop_due {
             let packet = context
@@ -113,6 +115,7 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
                 })
                 .await;
             send_advert(context, packet, "zero-hop").await;
+            super::room::advertise(false, context).await;
         }
         let now_ms = context.platform.now_millis();
         match next_wakeup_ms(&schedules, now_ms) {

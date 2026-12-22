@@ -39,6 +39,8 @@ official firmware on one, and works together with the official MeshCore firmware
   until the new ones are written and checked.
 * **Ready for the Dutch mesh.** Radio settings, regions and limits follow its advice. For
   another mesh, [change them](CONFIG.md#another-country-or-mesh).
+* **A room on the same board.** Terp can run a [room server](CONFIG.md#room-server) next to the
+  repeater, which keeps its posts when it restarts. The repeater's own work goes first.
 * **Written in Rust.** Broken or malicious packets can't overwrite memory, every queue has a
   limit, and the packet decoder is fuzzed.
 
@@ -92,6 +94,7 @@ numbers and how to measure them yourself.
 | Radio that fails | Halts if it fails to start | **Retries and resets it, the watchdog reboots as a last resort** |
 | Power cut while saving settings | Can lose them | **Keeps the previous ones** |
 | Checks that the channel is free before sending | Off by default | **On** |
+| Room server | On a device of its own | **Next to the repeater**, off by default |
 | Telnet and MQTT reports over Wi-Fi | No | **Yes**, on Heltec boards |
 | Boards | **Many** | 7 |
 | Sensors | **Many, and GPS** | Temperature of the chip; on the RAK4631 also the common I²C climate sensors |

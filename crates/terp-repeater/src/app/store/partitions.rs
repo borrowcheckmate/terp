@@ -30,6 +30,8 @@ pub struct Settings {
     /// The sectors of the partition, if an earlier version of this firmware can
     /// have kept settings there.
     pub old_blocks: Option<usize>,
+    /// How many free sectors there are after the slots.
+    pub free: u32,
 }
 
 /// Where to keep the settings: our partition `label` of at least `len` bytes.
@@ -48,6 +50,7 @@ pub fn settings(partitions: &[Partition], label: &str, len: u32) -> Option<Setti
     (!found.read_only && found.len >= min_len).then(|| Settings {
         start: found.offset,
         old_blocks: old.then_some((found.len / (SLOT_LEN / 2)) as usize),
+        free: found.len.saturating_sub(SLOTS_END) / (SLOT_LEN / 2),
     })
 }
 
@@ -116,6 +119,7 @@ mod tests {
             Some(Settings {
                 start: 0x62_0000,
                 old_blocks: Some(64),
+                free: 54,
             })
         );
         for files in [(0x67_0000, 0x18_0000), (0xc9_0000, 0x36_0000)] {
@@ -139,6 +143,7 @@ mod tests {
                 Some(Settings {
                     start: dump,
                     old_blocks: None,
+                    free: 6,
                 })
             );
             // From the table, whatever the size in the bootloader header says.
