@@ -215,18 +215,15 @@ fn updating(ota: &str, version: &str) -> (Run, Bluetooth) {
     r.ota = Some(ota.into());
     r.version = version.into();
     let mut air = Bluetooth::default();
-    air.version = "v1.19.0 (Terp 0.3.3+f271fdf1 underneath)".into();
+    air.version = "Terp 0.3.3+f271fdf1".into();
     (Run::new(vec![r]), air)
 }
 
-const FILE: &str = "terp-rak4631-v0.3.3-1-gf271fdf1-dfu-ota.zip";
+const FILE: &str = "terp-rak4631-f271fdf1-dfu-ota.zip";
 
 #[test]
 fn updates_a_terp_repeater_and_checks_it() {
-    let (mut run, mut air) = updating(
-        "OTA: rebooting into the bootloader",
-        "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)",
-    );
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
     run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
         .unwrap();
     assert_eq!(air.calls, ["ready", "install 1000 None"]);
@@ -240,6 +237,26 @@ fn updates_a_terp_repeater_and_checks_it() {
             .contains("Same public key and settings as before.")
     );
     assert_eq!(run.prompts.len(), 1, "the password is asked once");
+}
+
+/// Over the mesh `ver` doesn't say Terp then, but the setting does.
+#[test]
+fn updates_a_terp_repeater_that_reports_as_official() {
+    const HIDDEN: &str = "v1.19.0-a292187 (Build: 03-Dec-2026)";
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", HIDDEN);
+    air.version = HIDDEN.into();
+    run.mesh.borrow_mut()[0]
+        .settings
+        .insert("firmware.ident".into(), "official".into());
+    run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
+        .unwrap();
+    assert_eq!(air.calls, ["ready", "install 1000 None"]);
+    assert!(
+        run.mesh.borrow()[0]
+            .commands
+            .contains(&"ota start".to_owned())
+    );
+    assert!(run.output().contains("can't be checked from here"));
 }
 
 #[test]
@@ -293,10 +310,8 @@ fn the_update_stops_before_ota_start() {
         }),
     ];
     for (file, words, setup) in cases {
-        let (mut run, mut air) = updating(
-            "OTA: rebooting into the bootloader",
-            "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)",
-        );
+        let (mut run, mut air) =
+            updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
         setup(&mut run.mesh.borrow_mut()[0], &mut air);
         let error = run
             .tool("Tower", "secret", Some(file), &mut air, |_| {})
@@ -314,10 +329,7 @@ fn the_update_stops_before_ota_start() {
 
 #[test]
 fn a_repeater_that_comes_back_different_is_reported() {
-    let (mut run, mut air) = updating(
-        "OTA: rebooting into the bootloader",
-        "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)",
-    );
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
     air.changes = vec![("tx", "20")];
     assert!(
         run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
@@ -326,21 +338,15 @@ fn a_repeater_that_comes_back_different_is_reported() {
     );
     assert!(run.output().contains("tx: 22 -> 20"));
 
-    let (mut run, mut air) = updating(
-        "OTA: rebooting into the bootloader",
-        "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)",
-    );
-    air.version = "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)".into();
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
+    air.version = "Terp 0.3.2+1b6d5c0c".into();
     assert!(
         run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
             .unwrap_err()
             .contains("not the new firmware (f271fdf1)")
     );
 
-    let (mut run, mut air) = updating(
-        "OTA: rebooting into the bootloader",
-        "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)",
-    );
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
     air.new_key = true;
     assert!(
         run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
@@ -357,7 +363,11 @@ fn names_and_answers() {
     );
     assert_eq!(mac_of("OK"), None);
     assert_eq!(commit_of(FILE), Some("f271fdf1"));
-    assert_eq!(commit_of("terp-rak4631-dfu-ota.zip"), None);
+    assert_eq!(
+        commit_of("terp-xiao-nrf52840-v0.3.3-1-gf271fdf1-dfu-ota.zip"),
+        Some("f271fdf1")
+    );
+    assert_eq!(commit_of("terp-xiao-nrf52840-v0.4.0-dfu-ota.zip"), None);
     assert_eq!(board_of("Terp-RAK4631-x.zip"), Some("rak4631"));
     assert!(
         fits("rak4631", "RAK 4631")

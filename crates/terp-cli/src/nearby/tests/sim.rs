@@ -45,7 +45,7 @@ pub(super) fn repeater(name: &str, hex: &str) -> Repeater {
         key: key(hex),
         password: "secret".into(),
         board: "RAK4631".into(),
-        version: "v1.19.0 (Terp 0.3.2+1b6d5c0c underneath)".into(),
+        version: "Terp 0.3.2+1b6d5c0c".into(),
         settings: settings
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
