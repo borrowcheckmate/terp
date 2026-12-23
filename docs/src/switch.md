@@ -44,7 +44,7 @@ Not kept. Set these again if you need them:
 - The guest password. Guests need none.
 - Contacts with the guest role.
 - The hop limit for messages with a region, when it is lower than 63. Terp has no setting for it.
-- The GPS period, when GPS was on. GPS itself stays on, but Terp only drives a RAK12500 on a RAK4631.
+- The GPS period, when GPS was on. GPS itself stays on, but Terp only drives one on a RAK4631.
 - Power saving, when it was on.
 - The location, when the official firmware did not share it.
 - The airtime limit, when it is the official default of 50%. Terp uses its own default.

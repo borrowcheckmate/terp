@@ -1301,7 +1301,9 @@ dependencies = [
 name = "terp-i2c-sensors"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "embedded-hal-async",
+ "embedded-io-async 0.7.0",
  "terp-repeater",
 ]
 

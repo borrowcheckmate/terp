@@ -13,6 +13,7 @@ use embassy_nrf::{
     rng::Rng,
     spim::{self, Spim},
     twim::{self, Twim},
+    uarte,
 };
 use embassy_time::Delay;
 use embedded_alloc::LlffHeap as Heap;
@@ -20,6 +21,7 @@ use embedded_hal_bus::spi::ExclusiveDevice;
 use terp_nrf52840::{
     HEAP_SIZE, NrfPlatform, NrfStorage,
     battery::{BatteryConfig, NrfBattery},
+    gps_port::GpsPort,
     sleep, usb_console,
 };
 use terp_repeater::{
@@ -45,6 +47,7 @@ bind_interrupts!(struct Irqs {
     CLOCK_POWER => embassy_nrf::usb::vbus_detect::InterruptHandler;
     TWISPI1 => spim::InterruptHandler<peripherals::TWISPI1>;
     TWISPI0 => twim::InterruptHandler<peripherals::TWISPI0>;
+    UARTE0 => uarte::InterruptHandler<peripherals::UARTE0>;
 });
 
 #[embassy_executor::main]
@@ -146,8 +149,12 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
     );
     let mut sensors = (
         terp_nrf52840::sensors::NrfSensors(embassy_nrf::temp::Temp::new(p.TEMP, Irqs)),
-        // A RAK12500 in a slot shares the bus.
-        terp_i2c_sensors::I2cSensors::new(i2c, Delay).with_gps(),
+        (
+            // A RAK12500 in a slot shares the bus.
+            terp_i2c_sensors::I2cSensors::new(i2c, Delay).with_gps(),
+            // A RAK12501 in slot A sends to Serial1.
+            terp_i2c_sensors::SerialGps::new(GpsPort::new(p.UARTE0, Irqs, p.P0_15), Delay),
+        ),
     );
 
     let repeater = Repeater::new(

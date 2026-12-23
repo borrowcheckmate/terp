@@ -7,7 +7,6 @@ repository.workspace = true
 
 [dependencies]
 terp-repeater = { path = "../terp-repeater" }
-embedded-hal-async = "1.0.0"
-
-[dev-dependencies]
 embassy-futures = "0.1.1"
+embedded-hal-async = "1.0.0"
+embedded-io-async = "0.7.0"

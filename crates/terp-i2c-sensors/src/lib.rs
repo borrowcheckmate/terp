@@ -1,4 +1,5 @@
-//! I²C environment sensors that the official MeshCore firmware finds at start-up.
+//! I²C environment sensors that the official MeshCore firmware finds at start-up,
+//! and a GPS on I²C or a serial port.
 //!
 //! The sensors are looked for once, at the first sample, in the order of the
 //! official sensor table (`EnvironmentSensorManager.cpp`), and each one found
@@ -24,7 +25,10 @@ mod lps22hb;
 mod mlx90614;
 mod rak12035;
 mod sensirion;
+mod serial_gps;
 mod vl53l0x;
+
+pub use serial_gps::SerialGps;
 
 /// One of each kind this crate drives.
 const MAX_SENSORS: usize = 15;
