@@ -5,7 +5,7 @@ Your repeater has a private key, which is its identity. Without that key it come
 - **nRF boards** (RAK4631, Solar P1 and P1 Pro, XIAO nRF52840, T096) take over the key and the settings at the first start of Terp.
 - **Heltec V3, V4 and WSL3** do the same, in one of two ways. Install the `-merged.bin` file over USB **without erasing the flash first**: do not choose "erase" in a flash tool. Or, without opening the case, [use the update page of the official firmware](switch.md#through-the-official-update-page).
 
-This has only been tested in simulation, not on a real board.
+On a RAK4631 this has been tested over USB, from the official firmware and from the Dutch MeshCore one. The other boards have only been tested in simulation.
 
 If Terp was installed over USB on a Heltec board before, its settings from then are still there, and Terp uses those instead of the official ones. To take over the official ones, remove them first:
 

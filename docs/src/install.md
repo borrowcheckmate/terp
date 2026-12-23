@@ -4,7 +4,7 @@
 
 ## Get the firmware
 
-This fork has no finished releases yet, only a [development build](https://github.com/borrowcheckmate/terp/releases/tag/development) of the newest code. Download the file for your board there.
+Terp has no finished releases yet, only a [development build](https://github.com/borrowcheckmate/terp/releases/tag/development) of the newest code. Download the file for your board there.
 
 To put your name, password and regions in the file before you install it, use the [setup page](setup.md): pick your device there, and it gets the firmware itself. In Chrome or Edge on a computer it can also install the `-merged.bin` and `-dfu-ota.zip` files over USB.
 
