@@ -19,12 +19,14 @@ Commands:
   set <key> <value>     Change a setting, such as `set repeat off`
   run <command>         Any console command, such as `run neighbours`
   console               Type commands one by one; an empty line or Ctrl-D ends
-  update <file>         Install a -dfu-ota.zip on an nRF board, and check that
+  firmware              Download the newest firmware for all boards, to update
+                        later without internet, and say where it is
+  update [<file>]       Install a -dfu-ota.zip on an nRF board, and check that
                         its key and settings stayed. Works from the official
-                        firmware too
-  update --bluetooth <file>
-                        The same over Bluetooth. Without a USB cable, first
-                        send `ota start` from the MeshCore app
+                        firmware too. Without a file, the newest one
+  update --bluetooth [<file>]
+                        The same over Bluetooth. Without a USB cable, name the
+                        file and first send `ota start` from the MeshCore app
   nearby <repeater> [--ble [name] | --serial <port> | --tcp <host:port>]
          [--out <folder>] [--firmware <file>-dfu-ota.zip]
                         Log in on a repeater over the mesh through a companion

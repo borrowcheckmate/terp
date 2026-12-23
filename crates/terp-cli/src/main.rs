@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use terp_cli::commands::{Outcome, USAGE, run};
 use terp_cli::console::Console;
-use terp_cli::{ble_dfu, bluetooth, package, update};
+use terp_cli::{ble_dfu, bluetooth, firmware, package, update};
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -28,6 +28,12 @@ fn main() -> ExitCode {
                 println!("{port}");
             }
             return ExitCode::SUCCESS;
+        }
+        Some("firmware") => {
+            return match keep_firmware() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(&e),
+            };
         }
         Some("nearby") => {
             return match terp_cli::nearby::command::main(&args[1..]) {
@@ -105,18 +111,63 @@ fn finish(result: Result<Outcome, String>) -> ExitCode {
     }
 }
 
-fn read_package(args: &[String]) -> Result<package::Package, String> {
-    let [file] = args else {
-        return Err("Usage: terp update [--bluetooth] <file>-dfu-ota.zip".into());
+/// `terp firmware`: download what is new, and list what is there.
+fn keep_firmware() -> Result<(), String> {
+    let folder = firmware::folder()?;
+    let result = firmware::download(&folder, &firmware::curl);
+    let kept = firmware::kept(&folder);
+    if let Err(error) = result {
+        if kept.is_empty() {
+            return Err(format!("Can't download the firmware. {error}"));
+        }
+        println!("Can't download everything, so some may not be the newest. {error}");
+    }
+    println!("In {}:", folder.display());
+    for name in kept {
+        println!("  {name}");
+    }
+    Ok(())
+}
+
+/// The package in the named file, or without one the newest for the board on
+/// `console`. Refuses a file for another board.
+fn read_package(
+    args: &[String],
+    console: Option<&mut Console<Box<dyn serialport::SerialPort>>>,
+) -> Result<package::Package, String> {
+    let board = match console {
+        Some(console) => Some(console.command("board").map_err(|e| e.to_string())?),
+        None => None,
     };
-    let zip = std::fs::read(file).map_err(|e| format!("Can't read {file}: {e}"))?;
+    let file = match (args, &board) {
+        ([file], _) => file.into(),
+        ([], Some(board)) => {
+            let say = &mut |text: &str| println!("{text}");
+            firmware::update_for(board, &firmware::folder()?, &firmware::curl, say)?
+        }
+        ([], None) => {
+            return Err(
+                "Name the file: without a USB cable terp can't ask which board it is.".into(),
+            );
+        }
+        _ => return Err("Usage: terp update [--bluetooth] [<file>-dfu-ota.zip]".into()),
+    };
+    let name = file.display().to_string();
+    if let Some(board) = &board {
+        firmware::check_board(&name, board)?;
+    }
+    println!("File:    {name}");
+    let zip = std::fs::read(&file).map_err(|e| format!("Can't read {name}: {e}"))?;
     package::read(&zip)
 }
 
-/// `terp update <file>`: read, restart into update mode, send, check.
+/// `terp update [<file>]`: read, restart into update mode, send, check.
 fn install(port: &str, args: &[String]) -> Result<Outcome, String> {
-    let package = read_package(args)?;
-    let before = update::snapshot(&mut open(port)?)?;
+    let mut console = open(port)?;
+    let package = read_package(args, Some(&mut console))?;
+    let before = update::snapshot(&mut console)?;
+    // Closed before the restart: a port that vanishes while open can crash macOS.
+    drop(console);
     println!("Now:     {}", before.version);
     println!("Restarting into update mode.");
     update::touch(port);
@@ -127,13 +178,13 @@ fn install(port: &str, args: &[String]) -> Result<Outcome, String> {
     check_after(before)
 }
 
-/// `terp update --bluetooth <file>`. With a cable, `ota start` goes over it,
+/// `terp update --bluetooth [<file>]`. With a cable, `ota start` goes over it,
 /// and the key and settings are checked; without, the board must wait.
 fn over_bluetooth(port: Option<&str>, args: &[String]) -> Result<Outcome, String> {
-    let package = read_package(args)?;
-    let before = match port {
-        Some(port) => {
-            let mut console = open(port)?;
+    let mut console = port.map(open).transpose()?;
+    let package = read_package(args, console.as_mut())?;
+    let before = match console {
+        Some(mut console) => {
             let before = update::snapshot(&mut console)?;
             println!("Now:     {}", before.version);
             let answer = console.last("ota start").map_err(|e| e.to_string())?;

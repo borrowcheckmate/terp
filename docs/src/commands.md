@@ -33,14 +33,17 @@ terp settings              # the most used settings
 terp set repeat off        # change one
 terp run neighbours        # any command
 terp console               # type commands one by one
-terp update terp-rak4631-…-dfu-ota.zip   # install a firmware on an nRF board
-terp update --bluetooth terp-rak4631-…-dfu-ota.zip   # the same over Bluetooth
+terp firmware              # download the newest firmware for all boards
+terp update                # install the newest on an nRF board, or name a file
+terp update --bluetooth    # the same over Bluetooth
 terp nearby "Tower"                       # read a repeater over the mesh, through a companion
 ```
 
 `update` restarts the board into its update mode, also from the official firmware, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again finishes the job.
 
-With `--bluetooth` the firmware goes over Bluetooth, to an nRF board with the OTAFIX bootloader. With a USB cable `terp` sends `ota start` over it and checks the key and settings afterwards. Without one, log in to the repeater from the MeshCore app, send `ota start`, and run `terp update --bluetooth` near it. On macOS, allow the terminal to use Bluetooth when it asks.
+Without a file, `update` asks the board what it is and takes the newest development build from this website. `terp firmware` downloads that build for every board and shows the folder it is in, with one version of each file. When there is no internet, `update` uses what was downloaded before. It refuses a file for another board.
+
+With `--bluetooth` the firmware goes over Bluetooth, to an nRF board with the OTAFIX bootloader. With a USB cable `terp` sends `ota start` over it and checks the key and settings afterwards. Without one, log in to the repeater from the MeshCore app, send `ota start`, and run `terp update --bluetooth` with the file's name near it. On macOS, allow the terminal to use Bluetooth when it asks.
 
 `nearby` reaches a repeater out of reach of a cable, through your companion radio: see [A repeater out of reach](install.md#a-repeater-out-of-reach).
 
