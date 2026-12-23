@@ -1,0 +1,43 @@
+name: Release
+
+# Apart from build-images.yml for the same reason as development-build.yml.
+on:
+  workflow_run:
+    workflows: [Build Images]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  draft:
+    name: Draft
+    # A pushed tag; its name is in head_branch. The development tag never builds.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Download the images
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: images
+          merge-multiple: true
+
+      # Only a draft: the owner reads the notes and publishes it.
+      - name: Make a draft release
+        working-directory: images
+        run: |
+          # Fails for a branch that starts with a v.
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null
+          rm -f ./*.elf
+          sha256sum terp-* > SHA256SUMS
+          gh release create "$TAG" --draft --verify-tag --title "Terp $TAG" --generate-notes terp-* SHA256SUMS

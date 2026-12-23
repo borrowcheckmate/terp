@@ -127,6 +127,10 @@ Terp started as a fork of [neilalexander/mcrs](https://github.com/neilalexander/
 
 Short and concrete: what changed, why, how it is tested. Link the issue with `Closes #N`. No filler.
 
+## Releases
+
+The owner pushes a tag such as `v0.4.0` on `develop`. When its images are built, `release.yml` makes a draft release with them and `SHA256SUMS`. Check the notes and publish it by hand.
+
 ## Issues
 
 State the goal, point to the ARCHITECTURE.md section and modules involved, and list verifiable acceptance criteria. The reader should not have to read the whole codebase.
