@@ -35,6 +35,7 @@ Building firmware also needs:
 | `cargo xtask build solar-p1` | Firmware for an nRF52840 board in `dist`: `.elf`, `.uf2` and `-dfu-ota.zip`; also `rak4631`, `xiao-nrf52840` and `heltec-t096` |
 | `cargo xtask build heltec-v3` | Firmware for a Heltec board in `dist`; also `heltec-v4` and `heltec-wsl3`. Needs the `esp` toolchain and `espflash` |
 | `cargo xtask build <board> --profile uk.conf` | The same with a profile from `profiles/` |
+| `cargo xtask app` | The desktop app for this system as one file in `dist` |
 | `cargo xtask` | Every other task |
 | `node --test tools/*.test.mjs` | Tests of the web pages; they make their images with `cargo xtask`, and need `unzip` |
 | `cd crates/terp-cli && cargo test --locked` | Tests of `terp`, which has its own workspace |

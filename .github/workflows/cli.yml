@@ -3,9 +3,9 @@ name: Command Line
 on:
   push:
     branches: [develop]
-    paths: ["crates/terp-cli/**", "crates/terp-desktop/**", ".github/workflows/cli.yml"]
+    paths: ["crates/terp-cli/**", "crates/terp-desktop/**", "crates/xtask/src/app.rs", ".github/workflows/cli.yml"]
   pull_request:
-    paths: ["crates/terp-cli/**", "crates/terp-desktop/**", ".github/workflows/cli.yml"]
+    paths: ["crates/terp-cli/**", "crates/terp-desktop/**", "crates/xtask/src/app.rs", ".github/workflows/cli.yml"]
   workflow_dispatch:
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: crates/terp-desktop
@@ -88,3 +88,9 @@ jobs:
 
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      # Only that it can be made: it is not kept or published.
+      - name: Package
+        if: github.event_name != 'pull_request'
+        working-directory: .
+        run: cargo xtask app
