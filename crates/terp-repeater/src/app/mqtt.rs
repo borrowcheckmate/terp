@@ -291,6 +291,12 @@ impl PacketEvent {
     }
 }
 
+/// The client id for server `index`, counted from 0.
+pub fn client_id(public_key: &[u8; 32], index: usize) -> String {
+    let [a, b, c, ..] = public_key;
+    format!("terp-{a:02x}{b:02x}{c:02x}-{}", index + 1)
+}
+
 pub fn packets_topic(config: &MqttConfig, public_key: &[u8; 32]) -> String {
     let key = hex(public_key);
     config

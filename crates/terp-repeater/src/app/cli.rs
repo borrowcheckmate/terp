@@ -685,7 +685,7 @@ async fn handle_binary_request<P: Platform, S: Storage>(
                 .with_config(|config| {
                     owner_info_response(
                         request.timestamp,
-                        super::ident::version(config.official_ident()),
+                        crate::TERP_VERSION,
                         config.node_name(),
                         config.owner_info(),
                     )
@@ -1298,12 +1298,7 @@ async fn handle_command<P: Platform, S: Storage>(
             )
         }
         "board" => String::from(context.platform.model()),
-        "ver" | "version" => {
-            let local = request.origin != CliOrigin::Remote;
-            context
-                .with_config(|config| super::ident::ver(config.official_ident(), local))
-                .await
-        }
+        "ver" | "version" => String::from(crate::TERP_VERSION),
         _ => String::from("CLI: unknown command; use help"),
     };
 
@@ -1505,11 +1500,6 @@ async fn handle_get_command<P: Platform, S: Storage>(
         "tier" => {
             context
                 .with_config(|config| format!("> {}", config.tier()))
-                .await
-        }
-        "firmware.ident" => {
-            context
-                .with_config(|config| format!("> {}", super::ident::text(config.official_ident())))
                 .await
         }
         "room" | "room.name" | "room.password" | "room.read.only" => {
@@ -2052,22 +2042,6 @@ async fn handle_set_command<P: Platform, S: Storage>(
         };
         return match context.update_config(|config| config.set_tier(tier)).await {
             Ok(()) => format!("OK - tier now: {}", tier),
-            Err(error) => format!("Error: {}", error),
-        };
-    }
-
-    if let Some(value) = config.strip_prefix("firmware.ident ").map(str::trim) {
-        let Some(official) = super::ident::parse(value) else {
-            return String::from("Error, expected official or terp");
-        };
-        return match context
-            .update_config(|config| {
-                config.set_official_ident(official);
-                Ok(())
-            })
-            .await
-        {
-            Ok(()) => String::from("OK"),
             Err(error) => format!("Error: {}", error),
         };
     }
@@ -3085,37 +3059,17 @@ mod tests {
     }
 
     #[test]
-    fn firmware_ident_hides_the_fork_over_the_radio_only() {
+    fn ver_says_terp_to_everyone() {
         use super::super::crypto::tests::{TestPlatform, ready};
         let config = super::super::config::AppConfig::generated_defaults([1; 32]);
         let context = super::AppContext::new(TestPlatform, config, crate::platform::NoStorage);
-        let ask = |command, request| ready(super::handle_command(command, &context, request));
-        let remote = super::CliRequest::remote(super::CliPrivilege::PasswordedRemote, 0);
-        let terp = concat!("Terp ", env!("MESHCORE_FIRMWARE_VERSION"));
-        let official = "v1.19.0-a292187 (Build: 03-Dec-2026)";
-        assert_eq!(
-            ask("get firmware.ident", super::CliRequest::serial())
-                .unwrap()
-                .text,
-            "> official"
-        );
-        assert_eq!(ask("ver", remote).unwrap().text, official);
-        for local in [super::CliRequest::serial(), super::CliRequest::tcp()] {
-            assert_eq!(
-                ask("ver", local).unwrap().text,
-                alloc::format!("{official} ({terp} underneath)")
-            );
-        }
-        assert_eq!(
-            ask("set firmware.ident MCRS", super::CliRequest::serial())
-                .unwrap()
-                .text,
-            "Error, expected official or terp"
-        );
-        ask("set firmware.ident mcrs", super::CliRequest::serial()).unwrap();
-        assert_eq!(ask("get firmware.ident", remote).unwrap().text, "> terp");
-        for request in [super::CliRequest::serial(), remote] {
-            assert_eq!(ask("version", request).unwrap().text, terp);
+        for request in [
+            super::CliRequest::serial(),
+            super::CliRequest::tcp(),
+            super::CliRequest::remote(super::CliPrivilege::PasswordedRemote, 0),
+        ] {
+            let answer = ready(super::handle_command("ver", &context, request)).unwrap();
+            assert_eq!(answer.text, crate::TERP_VERSION);
         }
     }
 

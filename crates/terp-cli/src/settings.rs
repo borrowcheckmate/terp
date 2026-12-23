@@ -65,11 +65,6 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Text,
     },
     Field {
-        key: "firmware.ident",
-        label: "Calls itself",
-        kind: Kind::Choice(&["official", "terp"]),
-    },
-    Field {
         key: "owner.info",
         label: "Owner info",
         kind: Kind::Text,
