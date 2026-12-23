@@ -529,6 +529,7 @@
   <script type="module">
     'use strict';
     import { enterUpdateMode, install, installNrf, loadEsp, loadIndex, NRF_BOARDS, publishedFile, releaseFile, STEPS } from './install.mjs';
+    import { SerialCLI } from './console.mjs';
     import { DEVICES, recognise } from './setup.mjs';
     import { compareBackup, fileKind, sameValue } from './switch.mjs';
     const $ = id => document.getElementById(id),
@@ -599,96 +600,6 @@
       }
     }
     const pause = ms => new Promise(r => setTimeout(r, ms));
-    // Both CLIs echo input. A second, read-only public-key command is a fence:
-    // its echoed line plus its complete response proves the preceding command finished.
-    class SerialCLI {
-      constructor(port) {
-        this.port = port;
-        this.buffer = '';
-        this.dead = null;
-        this.reader = null;
-        this.writer = null;
-      }
-      async open(baud) {
-        await this.port.open({
-          baudRate: baud
-        });
-        this.writer = this.port.writable.getWriter();
-        this.reader = this.port.readable.getReader();
-        this.task = this.read();
-        await pause(1600);
-      }
-      async read() {
-        const decoder = new TextDecoder();
-        try {
-          while (true) {
-            const {
-              value,
-              done
-            } = await this.reader.read();
-            if (done) break;
-            this.buffer += decoder.decode(value, {
-              stream: true
-            });
-            if (this.buffer.length > 1000000) throw Error('Serial buffer exceeded 1 MB');
-          }
-        } catch (e) {
-          this.dead = e;
-        } finally {
-          this.dead ??= Error('Serial disconnected');
-        }
-      }
-      async close() {
-        try {
-          await this.reader?.cancel();
-          await this.task;
-        } finally {
-          this.reader?.releaseLock();
-          this.writer?.releaseLock();
-          await this.port.close();
-        }
-      }
-      async command(cmd) {
-        if (/[\r\n\x00-\x1f\x7f]/.test(cmd)) throw Error('Control character in command');
-        if (new TextEncoder().encode(cmd).length > 159) throw Error(
-          'Command exceeds serial line limit');
-        if (this.dead) throw this.dead;
-        this.buffer = '';
-        log('TX ' + cmd, secretKey(cmd));
-        await this.writer.write(new TextEncoder().encode(cmd + '\r'));
-        // Sending the fence separately avoids filling the source's UART receive buffer.
-        await pause(100);
-        await this.writer.write(new TextEncoder().encode('get public.key\r'));
-        const deadline = Date.now() + 10000,
-          need = cmd === 'get public.key' ? 2 : 1;
-        while (Date.now() < deadline) {
-          if (this.dead) throw this.dead;
-          const lines = this.buffer.replace(/\r/g, '').split('\n');
-          let seen = 0;
-          for (let i = 0; i < lines.length - 1; i++)
-            if (lines[i].trim() === 'get public.key' && ++seen === need) {
-              const tail = lines.slice(i + 1, -1);
-              if (tail.some(l => /^(?:\s*->\s*)?> [a-f\d]{64}\s*$/i.test(l))) {
-                const output = lines.slice(0, i).filter(l => l.trim() !== cmd).map(l => l.replace(
-                  /^\s*-> ?/, '')).join('\n').trimEnd();
-                log('RX ' + (output || '(empty)'), secretKey(cmd));
-                log('FENCE get public.key → completed');
-                return output;
-              }
-            }
-          await pause(25);
-        }
-        // Do not allow a late response to be mistaken for the next transaction.
-        this.dead = Error('Serial response timeout; disconnect and reconnect before retrying');
-        throw this.dead;
-      }
-      async get(key) {
-        const reply = await this.command('get ' + key);
-        const matches = [...reply.matchAll(/^> ?(.*)$/gm)];
-        if (matches.length !== 1) return null;
-        return matches[0][1].trim();
-      }
-    }
     async function disconnect() {
       targetConfig = null;
       renderEffective();
@@ -706,7 +617,7 @@
         'WebSerial requires desktop Chrome/Edge and HTTPS or localhost');
       await disconnect();
       const port = await navigator.serial.requestPort();
-      const next = new SerialCLI(port);
+      const next = new SerialCLI(port, { log, secret: secretKey });
       link = next;
       try {
         await next.open(Number($('baud').value));
@@ -1466,9 +1377,9 @@
       $('status').textContent = 'Active source identity verified.';
     });
     $('reboot').onclick = () => run(async () => {
-      log('TX reboot (device may immediately disconnect)');
-      await link.writer.write(new TextEncoder().encode('reboot\r'));
-      await pause(300);
+      const old = link;
+      link = null;
+      await old.reboot();
       await disconnect();
       log('Reboot requested. Reconnect Terp, then verify identity.');
     });

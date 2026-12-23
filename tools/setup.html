@@ -343,6 +343,15 @@
   <p class="error" id="download-error" role="alert"></p>
   <button class="second" type="submit" id="retry" hidden>Try again</button>
   <p class="error" id="form-error" role="alert"></p>
+  <details id="existing">
+    <summary>Or change a repeater that already runs Terp</summary>
+    <p>Connect the repeater with a USB cable. This sends the settings of this form to it, the password too, and restarts it. Empty optional fields keep what the repeater has.
+      So do its regions, unless there are commands in step 6: then it gets exactly those. It has not been tried on a real board yet.</p>
+    <p id="apply-browser" hidden>This browser can not do that. Chrome or Edge on a computer can.</p>
+    <button class="second" type="button" id="apply">Send the settings over USB</button>
+    <p id="apply-status" role="status"></p>
+    <p class="error" id="apply-error" role="alert"></p>
+  </details>
 </form>
 
 <section id="done" hidden tabindex="-1" aria-labelledby="done-title">

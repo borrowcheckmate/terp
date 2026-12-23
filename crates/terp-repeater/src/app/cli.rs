@@ -15,6 +15,7 @@ use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 use core::fmt::Write;
 use defmt::{debug, info, warn};
 use embassy_futures::select::{Either, select};
+use embedded_hal_async::delay::DelayNs;
 use embedded_io_async::Read;
 use terp_protocol::{
     PERM_ACL_ADMIN, PERM_ACL_GUEST, Packet, Payload, RepeaterResponsePlaintext, RequestPlaintext,
@@ -215,6 +216,9 @@ where
                     }
                     let _ = console.flush().await;
                     if let Some(action) = response.post_reply {
+                        // Time for the program at the other end to close the
+                        // port: one that vanishes while open can crash macOS.
+                        context.platform.delay().delay_ms(2_000).await;
                         action.execute(context);
                     }
                 }

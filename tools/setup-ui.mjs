@@ -1,5 +1,6 @@
 // The DOM side of setup.html.
 
+import { applySettings } from './console.mjs';
 import { fillSettings, readSettings } from './firmware-settings.mjs';
 import { installPanel, wifiPanel } from './install-ui.mjs';
 import { BOARDS, KINDS, loadIndex, publishedFile, releaseFile } from './install.mjs';
@@ -212,8 +213,8 @@ function suggestRegions() {
   preview();
 }
 
-/** The settings text, or `null` after showing what is wrong. */
-function check() {
+/** The settings text, or `null` after showing what is wrong. `file` is whether it needs a firmware file. */
+function check(file = true) {
   const answers = { country: country(), device: device() };
   for (const id of TEXTS) answers[id] = $(id).value;
   for (const id of CHECKS) answers[id] = $(id).checked;
@@ -221,7 +222,8 @@ function check() {
   for (const id of [...TEXTS, 'device']) if (id !== 'paste') setError(id, errors[id]);
   preview();
   checkFile();
-  if (picked() ? !image : device() && !wanted()) setError('file', unreadable || 'Choose the firmware file first.');
+  if (!file) setError('file');
+  else if (picked() ? !image : device() && !wanted()) setError('file', unreadable || 'Choose the firmware file first.');
   const bad = form.querySelector('[aria-invalid=true]');
   if (!bad) return text;
   show('form-error', 'Something is not right yet. Look at the red text above.');
@@ -264,8 +266,34 @@ async function getRelease(name) {
   }
 }
 
+async function apply() {
+  clearProblems();
+  const text = check(false);
+  if (text === null) return;
+  form.inert = true;
+  try {
+    const port = await navigator.serial.requestPort();
+    show('apply-status', 'Sending the settings…');
+    await applySettings({
+      port,
+      text,
+      regions: setup.parsePaste($('paste').value).regions !== null,
+      model: setup.DEVICES[device()].model,
+      onProgress: (part) => show('apply-status', `Sending the settings… ${Math.floor(part * 100)}%`),
+    });
+    show('apply-status', 'The repeater saved the settings and restarts with them.');
+  } catch (error) {
+    show('apply-status', '');
+    show('apply-error', error.name === 'NotFoundError' ? 'No port was chosen.' : error.message);
+  } finally {
+    form.inert = false;
+  }
+}
+
 function clearProblems() {
   show('form-error', '');
+  show('apply-status', '');
+  show('apply-error', '');
   show('download-error', '');
   $('retry').hidden = true;
 }
@@ -353,6 +381,9 @@ try {
     preview();
   });
   form.addEventListener('submit', make);
+  $('apply').addEventListener('click', apply);
+  $('apply').hidden = !('serial' in navigator);
+  $('apply-browser').hidden = !$('apply').hidden;
   pickDevice();
   preview();
   $('loading').hidden = true;
