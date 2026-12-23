@@ -219,7 +219,7 @@ pub(crate) async fn read<I: I2c, D: DelayNs>(
 
 /// `44330 × (1 − (p / 1013.25)^0.1903)`, the official firmware's formula,
 /// without a maths library: `x^0.1903 = exp(0.1903 × ln x)`.
-fn altitude(hpa: f32) -> Option<f64> {
+pub(crate) fn altitude(hpa: f32) -> Option<f64> {
     let ratio = f64::from(hpa / SEA_LEVEL_HPA);
     if !(0.05..=2.0).contains(&ratio) {
         return None;
