@@ -10,6 +10,7 @@ mod load;
 #[cfg(official)]
 #[path = "official/tests.rs"]
 mod official;
+mod remote;
 mod room;
 mod sim;
 mod viewer;

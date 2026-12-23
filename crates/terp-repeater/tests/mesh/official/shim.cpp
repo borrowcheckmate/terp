@@ -17,7 +17,9 @@ extern thread_local uint32_t now_ms;
 #else
 SimBoard board;
 SimRadioDriver radio_driver;
-SensorManager sensors;
+SimSensors sensors;
+thread_local uint16_t battery_mv = 4000;
+thread_local float temperature = NAN;
 SimRtc rtc_clock;
 
 // Only for creating keys, which the simulator does itself.
@@ -127,6 +129,11 @@ void official_command(Node *node, const char *line) {
 }
 
 #ifndef OFFICIAL_ROOM
+void official_measure(uint16_t mv, float celsius) {
+  battery_mv = mv;
+  temperature = celsius;
+}
+
 // Starts with settings from an old version, which it then stores the new way.
 void official_start_with_old_prefs(const uint8_t *bytes, size_t len) {
   fs::disk.clear();

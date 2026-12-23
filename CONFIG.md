@@ -17,6 +17,16 @@ set password <password>
 
 The password can have at most 15 characters, because the MeshCore app can't send more. A letter with an accent counts as two.
 
+A second password only lets someone read, such as a family member or a program that keeps a graph:
+
+```
+set ro.password <password>
+```
+
+It has the same limit and must differ from the admin password. Whoever logs in with it sees the status, the neighbours, the owner and all sensors, and can subscribe to telemetry, but can't give commands that show or change settings. There is no default: without this password nobody can log in that way. `set ro.password` without a password removes it. A new one, or none, ends the logins it gave. At most 4 can be logged in this way at once; one more replaces the oldest login.
+
+A subscription is for apps and programs that ask for it. For at most an hour, the repeater then reads its sensors every minute and sends its telemetry when a value changed more than was asked. Admins can subscribe too. It needs a region: that of the request, or else the default one.
+
 To view the currently stored configuration, when connected to the USB serial port CLI or Telnet interface:
 
 ```
@@ -80,12 +90,13 @@ set lon -0.135278
 
 ## ACLs
 
-In addition to the password login method, ACLs can be set to allow certain companion devices admin access with or without the password, for convenience. Similarly, you can deny login altogether to certain companion devices using their public key.
+In addition to the password login method, ACLs can be set to allow certain companion devices admin access with or without the password, for convenience. With `read-only` instead of `admin`, they get what the read-only password gives, also when there is none. Similarly, you can deny login altogether to certain companion devices using their public key.
 
 Use `unset acl <pubkey>` to remove an access rule, which restores the normal behaviour of the user requiring the password to log in. After changing the rule for a given user, they will have to log in again if they were already logged in. For example:
 
 ```
 set acl D2AA1D73C8741626E74BA70C48E4CE38AA4186FCB356A7866A08AB30C3D6C7A1 admin
+set acl D2AA1D73C8741626E74BA70C48E4CE38AA4186FCB356A7866A08AB30C3D6C7A1 read-only
 set acl D2AA1D73C8741626E74BA70C48E4CE38AA4186FCB356A7866A08AB30C3D6C7A1 deny
 unset acl D2AA1D73C8741626E74BA70C48E4CE38AA4186FCB356A7866A08AB30C3D6C7A1
 ```
@@ -306,7 +317,8 @@ its own name and key. It is off by default. The [setup page](docs/src/setup.md) 
 
 After `set room on`, send `advert` so that the room shows up in the app. It advertises together with
 the repeater from then on. The repeater's password makes someone an admin of the room, who can give
-the repeater's commands there. Access rules set with `set acl` also hold for the room. A new room
+the repeater's commands there. Access rules for `admin` and `deny` also hold for the room; the
+read-only password and rule are only for the repeater. A new room
 password, or a change of `room.read.only`, logs everyone but admins out.
 
 `room.post <text>` posts as the room itself. `get room.status` shows, for example,
@@ -397,5 +409,6 @@ The firmware has some opinionated defaults when compared to the official repeate
   when needed.
 * A RAK4631 looks for SHTC3 (RAK1901), LPS22HB (RAK1902), SHT4x, AHT10/AHT20, BME280 and BMP280
   sensors on its I²C bus at the start, as the official firmware does. Guests see only the battery
-  and the chip's temperature, as with the official firmware; admins also see the sensors.
+  and the chip's temperature, as with the official firmware; admins and read-only logins also see
+  the sensors.
   `set sensor.interval 0` stops all sensor readings.

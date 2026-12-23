@@ -1,6 +1,6 @@
 //! The room server, with simulated members. `cargo xtask compare-official` runs
 //! the same tests against the official room server.
-mod member;
+pub mod member;
 mod own;
 
 use crate::sim::{Firmware, Mesh, Outcome};
@@ -9,18 +9,18 @@ use std::collections::VecDeque;
 use terp_protocol::{AdvertNodeType, Packet, Payload};
 
 const PASSWORD: &str = "hello";
-const ADMIN: &str = "topsecret";
+pub const ADMIN: &str = "topsecret";
 const KEEP_ALIVE: u8 = 2;
 
-/// A room on node 0 and its members, who share one antenna.
-struct Scene {
-    mesh: Mesh,
+/// A room or repeater on node 0 and its members, who share one antenna.
+pub struct Scene {
+    pub mesh: Mesh,
     key: [u8; 32],
-    members: Vec<Member>,
+    pub members: Vec<Member>,
     antenna: usize,
     /// How many transmissions the members have dealt with.
     heard: usize,
-    outbox: VecDeque<Vec<u8>>,
+    pub outbox: VecDeque<Vec<u8>>,
     next_send: u64,
 }
 
@@ -35,13 +35,18 @@ impl Scene {
         if firmware[0].is_ours() {
             assert!(mesh.ask(0, "set room on").contains("OK"));
         }
+        Self::around(mesh, firmware.len(), AdvertNodeType::Room, members)
+    }
+
+    /// Members of what node 0 advertises as `kind`.
+    pub fn around(mut mesh: Mesh, antenna: usize, kind: AdvertNodeType, members: u8) -> Self {
         mesh.ask(0, &format!("password {ADMIN}"));
         mesh.ask(0, "advert.zerohop");
         mesh.run_ms(10_000);
-        let key = room_key(&mesh);
+        let key = advertised_key(&mesh, kind);
         let heard = mesh.world.sent.borrow().len();
         Self {
-            antenna: firmware.len(),
+            antenna,
             heard,
             mesh,
             key,
@@ -52,7 +57,7 @@ impl Scene {
     }
 
     /// Lets the members answer what they hear, and send what is waiting.
-    fn run(&mut self, seconds: u64) {
+    pub fn run(&mut self, seconds: u64) {
         let stop = self.mesh.world.now.get() + seconds * 1000;
         while self.mesh.world.now.get() < stop {
             self.mesh.run_ms(20);
@@ -90,7 +95,7 @@ impl Scene {
     }
 
     fn login(&mut self, member: usize, password: &str, since: u32) -> Option<Vec<u8>> {
-        let packet = self.members[member].login(password, since);
+        let packet = self.members[member].login(password, Some(since));
         self.outbox.push_back(packet);
         self.members[member].responses.clear();
         self.run(5);
@@ -123,24 +128,22 @@ impl Scene {
     }
 }
 
-/// The key in the room's last advert.
-fn room_key(mesh: &Mesh) -> [u8; 32] {
+/// The key in the last advert of this kind by node 0.
+fn advertised_key(mesh: &Mesh, kind: AdvertNodeType) -> [u8; 32] {
     let sent = mesh.world.sent.borrow();
     sent.iter()
         .rev()
         .filter(|packet| packet.from == 0)
         .find_map(
             |packet| match Packet::decode(&packet.bytes).unwrap().payload {
-                Payload::Advert(advert)
-                    if advert.app_data.as_ref()?.node_type == AdvertNodeType::Room =>
-                {
+                Payload::Advert(advert) if advert.app_data.as_ref()?.node_type == kind => {
                     assert!(advert.verify_signature());
                     Some(advert.public_key)
                 }
                 _ => None,
             },
         )
-        .expect("no advert of a room")
+        .expect("no advert")
 }
 
 /// Runs a test on each room server there is.

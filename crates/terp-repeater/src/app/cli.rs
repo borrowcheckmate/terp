@@ -5,6 +5,7 @@ use crate::{
         config::{Bandwidth, CodingRate, RadioConfig, SpreadingFactor, format_scaled},
         crypto::{encode_cli_text_response, encode_login_response},
         remote::ReplyRoute,
+        subscription,
     },
     platform::{
         OtaStatus, Platform, Storage,
@@ -17,8 +18,8 @@ use defmt::{debug, info, warn};
 use embassy_futures::select::{Either, select};
 use embedded_io_async::Read;
 use terp_protocol::{
-    PERM_ACL_ADMIN, PERM_ACL_GUEST, Packet, Payload, RepeaterResponsePlaintext, RequestPlaintext,
-    TextMessagePlaintext, TextType,
+    PERM_ACL_ADMIN, PERM_ACL_GUEST, PERM_ACL_READ_ONLY, Packet, Payload, RepeaterResponsePlaintext,
+    RequestPlaintext, TextMessagePlaintext, TextType,
 };
 
 // Room for `test rx` with the largest packet in hex.
@@ -398,7 +399,12 @@ async fn handle_anonymous_request<P: Platform, S: Storage>(
 
     let privilege = context
         .with_config(|config| {
-            super::remote::login_privilege(body, config.remote_cli_password(), acl_role)
+            super::remote::login_privilege(
+                body,
+                config.remote_cli_password(),
+                config.read_only_password(),
+                acl_role,
+            )
         })
         .await;
     if let Some(privilege) = privilege {
@@ -576,7 +582,13 @@ async fn handle_authenticated_request<P: Platform, S: Storage>(
 ) -> Option<Vec<u8>> {
     let now_ms = context.platform.now_millis();
     let decrypted = decrypt_authenticated_payload(payload, context, now_ms).await?;
-    let plaintext = RequestPlaintext::decode(decrypted.unpadded()).ok()?;
+    let is_subscribe = decrypted.plaintext.get(4) == Some(&subscription::REQ_TYPE_SUBSCRIBE);
+    let plaintext = RequestPlaintext::decode(if is_subscribe {
+        &decrypted.plaintext
+    } else {
+        decrypted.unpadded()
+    })
+    .ok()?;
     let responder_public_key = context.public_key().await;
 
     if !context
@@ -591,8 +603,15 @@ async fn handle_authenticated_request<P: Platform, S: Storage>(
         return None;
     }
 
-    let response_body =
-        handle_binary_request(&plaintext, context, now_ms, decrypted.privilege).await?;
+    let response_body = match plaintext.request_data.first() {
+        Some(&(subscription::REQ_TYPE_SUBSCRIBE | subscription::REQ_TYPE_UNSUBSCRIBE))
+            if decrypted.privilege >= super::remote::RemotePrivilege::ReadOnly =>
+        {
+            let region = reply_region(packet, context).await;
+            subscription::answer(&plaintext, &decrypted.sender_pubkey, region, context).await?
+        }
+        _ => handle_binary_request(&plaintext, context, now_ms, decrypted.privilege).await?,
+    };
     if packet.route_type.is_flood() {
         let discovered_path = packet.normal_path()?.clone();
         let response = super::crypto::encode_path_response_packet(
@@ -653,10 +672,8 @@ async fn handle_binary_request<P: Platform, S: Storage>(
         REQ_TYPE_GET_TELEMETRY_DATA => {
             // The byte after the type masks permissions out; guests get only the node's own.
             let permissions = match privilege {
-                super::remote::RemotePrivilege::Admin => {
-                    !request.request_data.get(1).copied().unwrap_or(0)
-                }
                 super::remote::RemotePrivilege::Guest => 0,
+                _ => !request.request_data.get(1).copied().unwrap_or(0),
             };
             Some(telemetry_response(
                 request.timestamp,
@@ -705,7 +722,7 @@ async fn handle_binary_request<P: Platform, S: Storage>(
 
 /// In the official repeater's order: battery, sensors on channels 2 and up,
 /// then the node's own, such as the chip's temperature.
-fn telemetry_response(
+pub(super) fn telemetry_response(
     timestamp: u32,
     battery_millivolts: Option<u16>,
     readings: &SensorReadings,
@@ -1435,6 +1452,12 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .await
         }
         "password" => denied_text(),
+        "ro.password" if request.privilege.is_privileged() => {
+            context
+                .with_config(|config| format!("> {}", config.read_only_password()))
+                .await
+        }
+        "ro.password" => denied_text(),
         "flood.max.unscoped" => {
             context
                 .with_config(|config| format!("> {}", config.flood_max_unscoped_hops()))
@@ -1602,10 +1625,12 @@ async fn handle_set_command<P: Platform, S: Storage>(
         let mut parts = config.split_ascii_whitespace();
         let _ = parts.next();
         let (Some(key), Some(role), None) = (parts.next(), parts.next(), parts.next()) else {
-            return String::from("Error, use set acl <pubkey> admin|deny");
+            return String::from("Error, use set acl <pubkey> admin|read-only|deny");
         };
-        if !matches!(role, "admin" | "deny") {
-            return String::from("Error, use admin|deny (remove with unset acl <pubkey>)");
+        if !matches!(role, "admin" | "read-only" | "deny") {
+            return String::from(
+                "Error, use admin|read-only|deny (remove with unset acl <pubkey>)",
+            );
         }
         return match context
             .update_config(|config| config.set_acl(key, role))
@@ -1732,6 +1757,18 @@ async fn handle_set_command<P: Platform, S: Storage>(
                 |config| config.set_remote_cli_password(password),
                 request.remote_sender,
             )
+            .await
+        {
+            Ok(()) => String::from("OK"),
+            Err(error) => format!("Error: {}", error),
+        };
+    }
+
+    // Without a password it turns these logins off, as in the official firmware.
+    if config == "ro.password" || config.starts_with("ro.password ") {
+        let password = config["ro.password".len()..].trim();
+        return match context
+            .update_config(|config| config.set_read_only_password(password))
             .await
         {
             Ok(()) => String::from("OK"),
@@ -2636,13 +2673,15 @@ fn plaintext_timestamp(plaintext: &[u8]) -> Option<u32> {
 fn cli_privilege_for_remote(privilege: Option<super::remote::RemotePrivilege>) -> CliPrivilege {
     match privilege {
         Some(super::remote::RemotePrivilege::Admin) => CliPrivilege::PasswordedRemote,
-        Some(super::remote::RemotePrivilege::Guest) | None => CliPrivilege::AnonymousRemote,
+        // Commands can change something, so a read-only login gets those of a guest.
+        _ => CliPrivilege::AnonymousRemote,
     }
 }
 
 fn acl_permissions_for(privilege: super::remote::RemotePrivilege) -> u8 {
     match privilege {
         super::remote::RemotePrivilege::Admin => PERM_ACL_ADMIN,
+        super::remote::RemotePrivilege::ReadOnly => PERM_ACL_READ_ONLY,
         super::remote::RemotePrivilege::Guest => PERM_ACL_GUEST,
     }
 }
@@ -2650,6 +2689,7 @@ fn acl_permissions_for(privilege: super::remote::RemotePrivilege) -> u8 {
 fn remote_privilege_name(privilege: super::remote::RemotePrivilege) -> &'static str {
     match privilege {
         super::remote::RemotePrivilege::Admin => "admin",
+        super::remote::RemotePrivilege::ReadOnly => "read-only",
         super::remote::RemotePrivilege::Guest => "guest",
     }
 }
@@ -3368,6 +3408,48 @@ mod tests {
     }
 
     #[test]
+    fn the_read_only_password_can_be_set_read_and_removed() {
+        use super::super::crypto::tests::{TestPlatform, ready};
+        use crate::platform::storage::Error;
+        struct Saves;
+        impl crate::platform::Storage for Saves {
+            fn read(&mut self, _: &str, _: &mut [u8]) -> Result<usize, Error> {
+                Err(Error::NotFound)
+            }
+            fn write_atomic(&mut self, _: &str, _: &[u8]) -> Result<(), Error> {
+                Ok(())
+            }
+        }
+        let config = super::super::config::AppConfig::generated_defaults([1; 32]);
+        let context = super::AppContext::new(TestPlatform, config, Saves);
+        let ask = |line: &str, privilege| {
+            let request = super::CliRequest::remote_from(privilege, 1, [2; 32]);
+            ready(super::handle_command(line, &context, request))
+                .unwrap()
+                .text
+        };
+        let admin = |line: &str| ask(line, super::CliPrivilege::PasswordedRemote);
+        assert_eq!(admin("get ro.password"), "> ");
+        assert_eq!(admin("set ro.password kijker"), "OK");
+        assert_eq!(admin("get ro.password"), "> kijker");
+        for command in ["get ro.password", "set ro.password", "set ro.password x"] {
+            let reply = ask(command, super::CliPrivilege::AnonymousRemote);
+            assert!(!reply.contains("kijker") && reply != "OK", "{reply}");
+        }
+        for command in [
+            "set ro.password abcdefghijklmnop",
+            "set ro.password meshcore",
+            "password kijker",
+            "set password kijker",
+        ] {
+            assert!(admin(command).starts_with("Error"), "{command}");
+        }
+        assert_eq!(admin("get ro.password"), "> kijker");
+        assert_eq!(admin("set ro.password"), "OK");
+        assert_eq!(admin("get ro.password"), "> ");
+    }
+
+    #[test]
     fn password_commands_refuse_what_the_app_cannot_send() {
         use super::super::crypto::tests::{TestPlatform, ready};
         use crate::platform::storage::Error;
@@ -3507,6 +3589,8 @@ mod tests {
         assert_eq!(ask(&[0x03, 0, 0, 0, 0], RemotePrivilege::Admin), own + 4);
         assert_eq!(ask(&[0x03], RemotePrivilege::Admin), own + 4);
         assert_eq!(ask(&[0x03, 0x04, 0, 0, 0], RemotePrivilege::Admin), own);
+        assert_eq!(ask(&[0x03, 0, 0, 0, 0], RemotePrivilege::ReadOnly), own + 4);
+        assert_eq!(ask(&[0x03, 0x04, 0, 0, 0], RemotePrivilege::ReadOnly), own);
         assert_eq!(ask(&[0x03, 0, 0, 0, 0], RemotePrivilege::Guest), own);
     }
 

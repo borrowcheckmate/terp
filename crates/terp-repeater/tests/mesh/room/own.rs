@@ -1,10 +1,10 @@
 //! What our room does that the official one doesn't.
-use super::{ADMIN, PASSWORD, Scene, room_key};
+use super::{ADMIN, PASSWORD, Scene, advertised_key};
 use crate::{
     group_text, hops,
     sim::{Firmware, Mesh},
 };
-use terp_protocol::{Payload, PayloadKind};
+use terp_protocol::{AdvertNodeType, Payload, PayloadKind};
 
 #[test]
 fn posts_survive_a_restart() {
@@ -75,7 +75,7 @@ fn an_echo_of_a_flooded_post_is_not_repeated() {
     let mut scene = Scene::with_links(&[Firmware::Ours; 2], &[(0, 1), (0, 2)], 2);
     scene.login(0, PASSWORD, 0).unwrap();
     // Without the member's answer, the room doesn't know a route.
-    let packet = scene.members[1].login(PASSWORD, 0);
+    let packet = scene.members[1].login(PASSWORD, Some(0));
     scene.mesh.inject(&packet);
     scene.mesh.run_ms(5_000);
     scene.heard = scene.mesh.world.sent.borrow().len();
@@ -150,7 +150,7 @@ fn the_owner_can_post_as_the_room() {
     scene.run(20);
     assert_eq!(scene.members[0].texts(), ["Vanavond onderhoud"]);
     assert_eq!(scene.members[0].got[0].author, scene.key[..4]);
-    assert_eq!(scene.key, room_key(&scene.mesh));
+    assert_eq!(scene.key, advertised_key(&scene.mesh, AdvertNodeType::Room));
 }
 
 #[test]

@@ -3,8 +3,20 @@
 #include <Mesh.h>
 #include <helpers/SensorManager.h>
 
+// What the board measures. One per thread, as tests run side by side.
+extern thread_local uint16_t battery_mv;
+extern thread_local float temperature; // NAN without a sensor
+
+struct SimSensors : SensorManager {
+  bool querySensors(uint8_t permissions, CayenneLPP &telemetry) override {
+    if ((permissions & TELEM_PERM_ENVIRONMENT) && !isnan(temperature))
+      telemetry.addTemperature(2, temperature);
+    return true;
+  }
+};
+
 struct SimBoard : mesh::MainBoard {
-  uint16_t getBattMilliVolts() override { return 4000; }
+  uint16_t getBattMilliVolts() override { return battery_mv; }
   const char *getManufacturerName() const override { return "simulator"; }
   void reboot() override { abort(); }
   uint8_t getStartupReason() const override { return BD_STARTUP_NORMAL; }
@@ -33,4 +45,4 @@ struct SimRtc : mesh::RTCClock {
 extern SimBoard board;
 extern SimRtc rtc_clock;
 extern SimRadioDriver radio_driver;
-extern SensorManager sensors;
+extern SimSensors sensors;

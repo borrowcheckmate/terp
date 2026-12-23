@@ -1,3 +1,4 @@
+use super::{acl::Role, subscription::Subscription};
 use terp_protocol::{HashSize, PUB_KEY_SIZE, Path};
 
 /// Unknown return routes must be flooded, not mistaken for a known zero-hop path.
@@ -7,8 +8,10 @@ pub enum ReplyRoute {
     Flood(HashSize),
 }
 
+/// For each privilege, so that guests can't push out the others.
 pub(crate) const MAX_REMOTE_LOGINS: usize = 4;
-pub(crate) const MAX_REMOTE_SESSIONS: usize = MAX_REMOTE_LOGINS * 2;
+const PRIVILEGES: usize = 3;
+pub(crate) const MAX_REMOTE_SESSIONS: usize = MAX_REMOTE_LOGINS * PRIVILEGES;
 const REMOTE_LOGIN_TTL_MS: u64 = 30 * 60 * 1000;
 
 type RemoteLoginEntries = [Option<RemoteLogin>; MAX_REMOTE_LOGINS];
@@ -20,6 +23,7 @@ struct RemoteLogin {
     last_seen_ms: u64,
     last_timestamp: u32,
     reply_route: ReplyRoute,
+    subscription: Option<Subscription>,
 }
 
 #[derive(Clone)]
@@ -30,36 +34,42 @@ pub struct RemoteSession {
     pub reply_route: ReplyRoute,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// From the fewest rights to the most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RemotePrivilege {
     Guest,
+    ReadOnly,
     Admin,
 }
 
+impl RemotePrivilege {
+    pub const ALL: [Self; PRIVILEGES] = [Self::Guest, Self::ReadOnly, Self::Admin];
+}
+
 pub struct RemoteLoginTable {
-    admin_entries: RemoteLoginEntries,
-    guest_entries: RemoteLoginEntries,
+    /// Indexed by privilege.
+    entries: [RemoteLoginEntries; PRIVILEGES],
 }
 
 impl RemoteLoginTable {
     pub const fn new() -> Self {
         Self {
-            admin_entries: [const { None }; MAX_REMOTE_LOGINS],
-            guest_entries: [const { None }; MAX_REMOTE_LOGINS],
+            entries: [const { [const { None }; MAX_REMOTE_LOGINS] }; PRIVILEGES],
         }
     }
 
     pub fn remove(&mut self, public_key: &[u8; PUB_KEY_SIZE]) {
-        remove_login(&mut self.admin_entries, public_key);
-        remove_login(&mut self.guest_entries, public_key);
+        for entries in &mut self.entries {
+            remove_login(entries, public_key);
+        }
+    }
+
+    pub fn clear(&mut self, privilege: RemotePrivilege) {
+        *self.entries_mut(privilege) = [const { None }; MAX_REMOTE_LOGINS];
     }
 
     pub fn clear_except(&mut self, preserved_public_key: Option<&[u8; PUB_KEY_SIZE]>) {
-        for entry in self
-            .admin_entries
-            .iter_mut()
-            .chain(self.guest_entries.iter_mut())
-        {
+        for entry in self.entries.iter_mut().flatten() {
             if entry
                 .as_ref()
                 .is_some_and(|login| preserved_public_key != Some(&login.public_key))
@@ -82,22 +92,19 @@ impl RemoteLoginTable {
 
         // Validate before removing the old session, including when changing
         // privilege, so replayed logins cannot reset its replay protection.
-        let previous_timestamp = self
-            .admin_entries
-            .iter()
-            .chain(self.guest_entries.iter())
-            .flatten()
-            .find(|login| &login.public_key == public_key)
-            .map_or(0, |login| login.last_timestamp);
-        if last_timestamp <= previous_timestamp {
+        let previous = self.login_mut(public_key);
+        if last_timestamp <= previous.as_ref().map_or(0, |login| login.last_timestamp) {
             return false;
         }
+        // Logging in again keeps a subscription, except as a guest.
+        let subscription = previous
+            .and_then(|login| login.subscription.take())
+            .filter(|_| privilege > RemotePrivilege::Guest);
 
         // A public key represents one logical session. Remove any prior entry
-        // from both privilege tables so reauthentication upgrades or
+        // from every privilege table so reauthentication upgrades or
         // downgrades the session instead of leaving contradictory copies.
-        remove_login(&mut self.admin_entries, public_key);
-        remove_login(&mut self.guest_entries, public_key);
+        self.remove(public_key);
 
         let entries = self.entries_mut(privilege);
         let index = first_empty_index(entries).unwrap_or_else(|| oldest_index(entries));
@@ -107,6 +114,7 @@ impl RemoteLoginTable {
             last_seen_ms: now_ms,
             last_timestamp,
             reply_route: reply_route.clone(),
+            subscription,
         });
         true
     }
@@ -138,11 +146,55 @@ impl RemoteLoginTable {
     }
 
     fn login_mut(&mut self, public_key: &[u8; PUB_KEY_SIZE]) -> Option<&mut RemoteLogin> {
-        self.admin_entries
+        self.entries
             .iter_mut()
-            .chain(self.guest_entries.iter_mut())
+            .flatten()
             .flatten()
             .find(|login| &login.public_key == public_key)
+    }
+
+    /// Sets, replaces or ends the subscription of a login.
+    pub fn subscribe(
+        &mut self,
+        public_key: &[u8; PUB_KEY_SIZE],
+        mut subscription: Option<Subscription>,
+        now_ms: u64,
+    ) {
+        self.prune(now_ms);
+        let Some(login) = self.login_mut(public_key) else {
+            return;
+        };
+        if let (Some(new), Some(old)) = (&mut subscription, &login.subscription) {
+            new.renews(old);
+        }
+        login.subscription = subscription;
+    }
+
+    /// The key, secret, route and subscription of everyone with one.
+    pub fn subscribers(
+        &mut self,
+        now_ms: u64,
+    ) -> impl Iterator<
+        Item = (
+            &[u8; PUB_KEY_SIZE],
+            &[u8; 32],
+            &ReplyRoute,
+            &mut Subscription,
+        ),
+    > {
+        self.prune(now_ms);
+        self.entries
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .filter_map(|login| {
+                Some((
+                    &login.public_key,
+                    &login.shared_secret,
+                    &login.reply_route,
+                    login.subscription.as_mut()?,
+                ))
+            })
     }
 
     pub fn privilege_for(
@@ -153,15 +205,9 @@ impl RemoteLoginTable {
         self.prune(now_ms);
 
         // Only accepting a fresh timestamp should refresh session activity.
-        if find_login_mut(&mut self.admin_entries, public_key).is_some() {
-            return Some(RemotePrivilege::Admin);
-        }
-
-        if find_login_mut(&mut self.guest_entries, public_key).is_some() {
-            return Some(RemotePrivilege::Guest);
-        }
-
-        None
+        RemotePrivilege::ALL
+            .into_iter()
+            .find(|privilege| find_login_mut(self.entries_mut(*privilege), public_key).is_some())
     }
 
     pub fn sessions_matching_source_hash(
@@ -173,20 +219,15 @@ impl RemoteLoginTable {
 
         let mut out = core::array::from_fn(|_| None);
         let mut index = 0;
-        append_matching_sessions(
-            &mut out,
-            &mut index,
-            &self.admin_entries,
-            source_hash,
-            RemotePrivilege::Admin,
-        );
-        append_matching_sessions(
-            &mut out,
-            &mut index,
-            &self.guest_entries,
-            source_hash,
-            RemotePrivilege::Guest,
-        );
+        for privilege in RemotePrivilege::ALL.into_iter().rev() {
+            append_matching_sessions(
+                &mut out,
+                &mut index,
+                self.entries_mut(privilege),
+                source_hash,
+                privilege,
+            );
+        }
 
         out
     }
@@ -214,23 +255,27 @@ impl RemoteLoginTable {
     }
 
     fn prune(&mut self, now_ms: u64) {
-        prune_entries(&mut self.admin_entries, now_ms);
-        prune_entries(&mut self.guest_entries, now_ms);
+        for entries in &mut self.entries {
+            prune_entries(entries, now_ms);
+        }
     }
 
     fn entries_mut(&mut self, privilege: RemotePrivilege) -> &mut RemoteLoginEntries {
-        match privilege {
-            RemotePrivilege::Admin => &mut self.admin_entries,
-            RemotePrivilege::Guest => &mut self.guest_entries,
-        }
+        &mut self.entries[privilege as usize]
     }
 }
 
 fn prune_entries(entries: &mut RemoteLoginEntries, now_ms: u64) {
     for entry in entries {
-        if entry
-            .as_ref()
-            .is_some_and(|login| now_ms.saturating_sub(login.last_seen_ms) > REMOTE_LOGIN_TTL_MS)
+        let Some(login) = entry else {
+            continue;
+        };
+        login
+            .subscription
+            .take_if(|subscription| !subscription.is_active(now_ms));
+        // A subscriber may be silent until its subscription ends.
+        if login.subscription.is_none()
+            && now_ms.saturating_sub(login.last_seen_ms) > REMOTE_LOGIN_TTL_MS
         {
             *entry = None;
         }
@@ -301,39 +346,38 @@ fn oldest_index(entries: &RemoteLoginEntries) -> usize {
     oldest_index
 }
 
+/// What a login gives. An access rule raises what the password gives, and a rule
+/// for a role needs no password. Without a read-only password nobody gets that
+/// role with one.
 pub fn login_privilege(
     body: &str,
     password: &str,
-    acl_role: Option<super::acl::Role>,
+    read_only_password: &str,
+    acl_role: Option<Role>,
 ) -> Option<RemotePrivilege> {
-    match acl_role {
-        Some(super::acl::Role::Deny) => return None,
-        Some(super::acl::Role::Admin)
-            if body.is_empty()
-                || body == "login"
-                || body.starts_with("login ")
-                || body == password =>
-        {
-            return Some(RemotePrivilege::Admin);
-        }
-        _ => {}
-    }
-    if body.is_empty() || body == "login" {
-        return Some(RemotePrivilege::Guest);
-    }
-
-    if body == password {
-        return Some(RemotePrivilege::Admin);
-    }
-
-    let candidate = body.strip_prefix("login ")?.trim();
-    if candidate.is_empty() {
-        Some(RemotePrivilege::Guest)
-    } else if candidate == password {
-        Some(RemotePrivilege::Admin)
+    let from_rule = match acl_role {
+        Some(Role::Deny) => return None,
+        Some(Role::Admin) if body.starts_with("login ") => return Some(RemotePrivilege::Admin),
+        Some(Role::Admin) => RemotePrivilege::Admin,
+        Some(Role::ReadOnly) => RemotePrivilege::ReadOnly,
+        None => RemotePrivilege::Guest,
+    };
+    let candidate = match body.strip_prefix("login ") {
+        Some(candidate) => candidate.trim(),
+        None if body == "login" => "",
+        None => body,
+    };
+    let is = |password: &str| body == password || candidate == password;
+    let from_password = if candidate.is_empty() {
+        RemotePrivilege::Guest
+    } else if is(password) {
+        RemotePrivilege::Admin
+    } else if !read_only_password.is_empty() && is(read_only_password) {
+        RemotePrivilege::ReadOnly
     } else {
-        None
-    }
+        return None;
+    };
+    Some(from_password.max(from_rule))
 }
 
 #[cfg(test)]
@@ -397,32 +441,57 @@ mod tests {
 
     #[test]
     fn acl_login_overrides_password_and_guest_access() {
-        use super::super::acl::Role;
         for body in ["", "login", "login wrong", "login secret", "secret"] {
             assert_eq!(
-                login_privilege(body, "secret", Some(Role::Admin)),
+                login_privilege(body, "secret", "", Some(Role::Admin)),
                 Some(RemotePrivilege::Admin)
             );
-            assert_eq!(login_privilege(body, "secret", Some(Role::Deny)), None);
+            assert_eq!(login_privilege(body, "secret", "", Some(Role::Deny)), None);
         }
         assert_eq!(
-            login_privilege("login", "secret", None),
+            login_privilege("login", "secret", "", None),
             Some(RemotePrivilege::Guest)
         );
         assert_eq!(
-            login_privilege("secret", "secret", None),
+            login_privilege("secret", "secret", "", None),
             Some(RemotePrivilege::Admin)
         );
-        assert_eq!(login_privilege("login wrong", "secret", None), None);
+        assert_eq!(login_privilege("login wrong", "secret", "", None), None);
         assert_eq!(
-            login_privilege("cli reboot", "secret", Some(Role::Admin)),
+            login_privilege("cli reboot", "secret", "", Some(Role::Admin)),
             None
         );
     }
 
     #[test]
+    fn without_a_read_only_password_nobody_gets_that_role_with_one() {
+        let login = |body, read_only, role| login_privilege(body, "secret", read_only, role);
+        for body in ["kijker", "login kijker"] {
+            assert_eq!(login(body, "kijker", None), Some(RemotePrivilege::ReadOnly));
+            assert_eq!(login(body, "", None), None);
+            assert_eq!(login(body, "kijker", Some(Role::Deny)), None);
+            assert_eq!(
+                login(body, "kijker", Some(Role::Admin)),
+                Some(RemotePrivilege::Admin)
+            );
+        }
+        for body in ["", "login", "login "] {
+            assert_eq!(login(body, "", None), Some(RemotePrivilege::Guest));
+            assert_eq!(
+                login(body, "", Some(Role::ReadOnly)),
+                Some(RemotePrivilege::ReadOnly)
+            );
+        }
+        assert_eq!(
+            login("secret", "", Some(Role::ReadOnly)),
+            Some(RemotePrivilege::Admin)
+        );
+        assert_eq!(login("wrong", "", Some(Role::ReadOnly)), None);
+    }
+
+    #[test]
     fn removing_key_revokes_sessions_and_timestamp_acceptance() {
-        for privilege in [RemotePrivilege::Admin, RemotePrivilege::Guest] {
+        for privilege in RemotePrivilege::ALL {
             let mut table = RemoteLoginTable::new();
             table.authenticate(
                 &[1; 32],
@@ -446,7 +515,7 @@ mod tests {
 
     #[test]
     fn replayed_login_cannot_reset_or_change_an_existing_session() {
-        for privilege in [RemotePrivilege::Admin, RemotePrivilege::Guest] {
+        for privilege in RemotePrivilege::ALL {
             let mut table = RemoteLoginTable::new();
             let key = [7; PUB_KEY_SIZE];
             assert!(table.authenticate(
@@ -460,7 +529,7 @@ mod tests {
             assert!(table.accept_newer_timestamp(&key, privilege, 20, 200));
 
             for timestamp in [0, 10, 19, 20] {
-                for attempted_privilege in [RemotePrivilege::Admin, RemotePrivilege::Guest] {
+                for attempted_privilege in RemotePrivilege::ALL {
                     assert!(!table.authenticate(
                         &key,
                         &[8; 32],
@@ -490,7 +559,7 @@ mod tests {
 
     #[test]
     fn commands_require_strictly_increasing_timestamps() {
-        for privilege in [RemotePrivilege::Admin, RemotePrivilege::Guest] {
+        for privilege in RemotePrivilege::ALL {
             let mut table = RemoteLoginTable::new();
             let key = [7; PUB_KEY_SIZE];
             assert!(!table.authenticate(
@@ -552,8 +621,22 @@ mod tests {
             table.privilege_for(&public_key, 201),
             Some(RemotePrivilege::Admin)
         );
-        assert_eq!(table.guest_entries.iter().flatten().count(), 0);
-        assert_eq!(table.admin_entries.iter().flatten().count(), 1);
+        assert_eq!(
+            table
+                .entries_mut(RemotePrivilege::Guest)
+                .iter()
+                .flatten()
+                .count(),
+            0
+        );
+        assert_eq!(
+            table
+                .entries_mut(RemotePrivilege::Admin)
+                .iter()
+                .flatten()
+                .count(),
+            1
+        );
         assert!(!table.accept_newer_timestamp(&public_key, RemotePrivilege::Guest, 21, 202));
         assert!(!table.accept_newer_timestamp(&public_key, RemotePrivilege::Admin, 20, 202));
         assert!(table.accept_newer_timestamp(&public_key, RemotePrivilege::Admin, 21, 202));
@@ -570,7 +653,21 @@ mod tests {
             table.privilege_for(&public_key, 301),
             Some(RemotePrivilege::Guest)
         );
-        assert_eq!(table.admin_entries.iter().flatten().count(), 0);
-        assert_eq!(table.guest_entries.iter().flatten().count(), 1);
+        assert_eq!(
+            table
+                .entries_mut(RemotePrivilege::Admin)
+                .iter()
+                .flatten()
+                .count(),
+            0
+        );
+        assert_eq!(
+            table
+                .entries_mut(RemotePrivilege::Guest)
+                .iter()
+                .flatten()
+                .count(),
+            1
+        );
     }
 }

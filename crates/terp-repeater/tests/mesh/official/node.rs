@@ -38,6 +38,7 @@ unsafe extern "C" {
     fn official_start_with_old_prefs(bytes: *const u8, len: usize);
     fn official_save_identity(node: *mut Node);
     fn official_file(path: *const c_char, bytes: *mut u8, size: usize) -> usize;
+    fn official_measure(mv: u16, celsius: f32);
     fn official_receive(node: *mut Node, bytes: *const u8, len: usize);
     fn official_sent(node: *mut Node);
     fn official_loop(
@@ -202,6 +203,13 @@ pub async fn run(world: Rc<World>, node: usize, seed: u32, console: SimConsole, 
             next_loop = now;
         }
         radio.collect();
+        let (mv, celsius) = world
+            .measured
+            .get()
+            .map_or((4000, f32::NAN), |(mv, tenths)| {
+                (mv, f32::from(tenths) / 10.0)
+            });
+        unsafe { official_measure(mv, celsius) };
         while now >= next_loop || !radio.inbox.is_empty() {
             if let Some(index) = radio.inbox.pop_front() {
                 let bytes = &world.sent.borrow()[index].bytes;
