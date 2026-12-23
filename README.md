@@ -58,8 +58,8 @@ signals weaken with distance, how much they fade and what a short preamble costs
 <p align="center"><a href="docs/src/performance.md">The numbers of the chart as a table</a></p>
 
 * **Normal and busy traffic:** about level. At 10 messages a minute both deliver 98%. At
-  30 Terp delivers 1.7 points more from one phone and 0.6 less from several places, and at 45
-  from several places 3 more. [Issue 47](https://github.com/borrowcheckmate/terp/issues/47) has the details.
+  30 Terp delivers 1 point more from one phone, and as much from several places. At 45 from
+  several places it delivers 2 points more. [Issue 47](https://github.com/borrowcheckmate/terp/issues/47) has the details.
 * **Highest message rate:** level. From one phone, 90% of the messages arrive up to 22 a minute
   with both: 85 and 86% of the theoretical limit of 26 a minute, which is the same for both.
   This was measured before links differed in strength.
