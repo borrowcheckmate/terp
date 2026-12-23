@@ -4,6 +4,7 @@
 // No terminal beside the window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod new_board;
 mod repeater;
 mod work;
 
@@ -35,6 +36,7 @@ struct App {
     file: String,
     /// The update that waits for a yes: over Bluetooth or not.
     asking: Option<bool>,
+    new_board: new_board::Form,
 }
 
 impl App {
@@ -50,6 +52,7 @@ impl App {
             ports_read: None,
             file: String::new(),
             asking: None,
+            new_board: new_board::Form::default(),
         }
     }
 
@@ -115,9 +118,7 @@ impl App {
     fn update(&self, ctx: &egui::Context, bluetooth: bool) {
         let ctx = ctx.clone();
         let port = Some(self.port.clone()).filter(|p| !p.is_empty());
-        let file = Some(self.file.trim())
-            .filter(|f| !f.is_empty())
-            .map(PathBuf::from);
+        let file = self.chosen_file();
         self.shared.start(
             "Updating. Leave the repeater connected and this window open.",
             move || ctx.request_repaint(),
@@ -132,12 +133,31 @@ impl App {
                 if let Ok(folder) = firmware::folder() {
                     shared.lock().kept = firmware::kept(&folder);
                 }
-                match outcome {
-                    Outcome::Done => Ok(()),
-                    Outcome::Refused => {
-                        Err("Updated, but something changed. See the lines below.".into())
-                    }
+                finish(outcome)
+            },
+        );
+    }
+
+    /// The chosen firmware file; `None` for the newest.
+    fn chosen_file(&self) -> Option<PathBuf> {
+        Some(self.file.trim())
+            .filter(|f| !f.is_empty())
+            .map(PathBuf::from)
+    }
+
+    fn install(&self, ctx: &egui::Context) {
+        let (ctx, port) = (ctx.clone(), self.port.clone());
+        let (answers, file) = (self.new_board.answers.clone(), self.chosen_file());
+        self.shared.start(
+            "Installing. Leave the board connected and this window open.",
+            move || ctx.request_repaint(),
+            move |shared, log| {
+                shared.lock().repeater = None;
+                let outcome = terp_cli::new_board::install(&port, &answers, file.as_deref(), log)?;
+                if let Ok(folder) = firmware::folder() {
+                    shared.lock().kept = firmware::kept(&folder);
                 }
+                finish(outcome)
             },
         );
     }
@@ -184,7 +204,15 @@ impl App {
                 };
                 drop(state);
                 // Without the lock: its buttons start work.
-                ui.add_enabled_ui(busy.is_none(), |ui| self.firmware(ui, &snapshot));
+                ui.add_enabled_ui(busy.is_none(), |ui| {
+                    self.firmware(ui, &snapshot);
+                    ui.separator();
+                    ui.collapsing("New board", |ui| {
+                        if self.new_board.show(ui, &self.port) {
+                            self.install(ui.ctx());
+                        }
+                    });
+                });
                 ui.separator();
                 let state = shared.lock();
                 if let Some(busy) = state.busy {
@@ -280,7 +308,7 @@ impl App {
             let label = ui.label("File");
             ui.add(
                 egui::TextEdit::singleline(&mut self.file)
-                    .hint_text("The newest for this board, or drop a -dfu-ota.zip here")
+                    .hint_text("The newest for this board, or drop a file here")
                     .desired_width(f32::INFINITY),
             )
             .labelled_by(label.id);
@@ -329,6 +357,14 @@ impl App {
     }
 }
 
+/// How work that ended is shown.
+fn finish(outcome: Outcome) -> Result<(), String> {
+    match outcome {
+        Outcome::Done => Ok(()),
+        Outcome::Refused => Err("Done, but not all is as expected. See the lines below.".into()),
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let busy = self.shared.lock().busy.is_some();
@@ -352,6 +388,7 @@ mod tests {
             ports_read: None,
             file: String::new(),
             asking: None,
+            new_board: new_board::Form::default(),
         }
     }
 

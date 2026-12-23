@@ -9,7 +9,9 @@ use crate::nearby::{NRF_BOARDS, board_of, fits};
 /// Where the website publishes the newest build, next to an `index.json`.
 const SITE: &str = "https://borrowcheckmate.github.io/terp/firmware/";
 /// The end of the name of a file that updates an nRF board.
-const PACKAGE: &str = "-dfu-ota.zip";
+pub const PACKAGE: &str = "-dfu-ota.zip";
+/// The end of the name of a file for a Heltec board, with all it needs to start.
+pub const MERGED: &str = "-merged.bin";
 
 /// Downloads what a web address has. Tests use another one.
 pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
@@ -63,7 +65,7 @@ fn names(index: &str) -> Vec<&str> {
 
 /// What a file is, whatever its version: its board and the end of its name.
 fn kind(name: &str) -> Option<(&'static str, &'static str)> {
-    let end = [PACKAGE, ".uf2", "-merged.bin", "-upgrade.bin"]
+    let end = [PACKAGE, ".uf2", MERGED, "-upgrade.bin"]
         .into_iter()
         .find(|end| name.ends_with(end))?;
     Some((board_of(name)?, end))
@@ -120,8 +122,7 @@ pub fn download(folder: &Path, fetch: Fetch) -> Result<usize, String> {
     Ok(names.len())
 }
 
-/// The newest file that updates the board that answers `answer` to `board`:
-/// from the website, or the kept one when that can't be reached.
+/// The newest file that updates the board that answers `answer` to `board`.
 pub fn update_for(
     answer: &str,
     folder: &Path,
@@ -131,7 +132,19 @@ pub fn update_for(
     let board = nrf_board(answer).ok_or_else(|| {
         format!("There is no update over USB or Bluetooth for this board ({answer}).")
     })?;
-    let ours = |name: &str| kind(name) == Some((board, PACKAGE));
+    newest(board, PACKAGE, folder, fetch, say)
+}
+
+/// The newest file for `board` whose name ends in `end`: from the website, or
+/// the kept one when that can't be reached.
+pub fn newest(
+    board: &'static str,
+    end: &'static str,
+    folder: &Path,
+    fetch: Fetch,
+    say: &mut dyn FnMut(&str),
+) -> Result<PathBuf, String> {
+    let ours = |name: &str| kind(name) == Some((board, end));
     let online = fetch(&format!("{SITE}index.json")).and_then(|index| {
         let index = String::from_utf8_lossy(&index);
         let name = names(&index).into_iter().find(|name| ours(name));

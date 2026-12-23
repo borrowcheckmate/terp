@@ -59,6 +59,8 @@ cargo install --path crates/terp-cli
 
 `terp-desktop` does the same in a window, on macOS, Windows and Linux: read a repeater on a USB cable with its self-test, change the settings that owners change most, download the firmware for all boards, and update an nRF board over USB or Bluetooth, also without internet. It asks before an update, and compares the key and settings afterwards. Reaching a repeater through a companion radio is only in `terp nearby`.
 
+Under "New board" it installs Terp on any board on a USB cable, Heltec boards too, with your name, password, place, power, regions and Wi-Fi filled in. It takes the newest firmware, or the file you name: a `-dfu-ota.zip` for an nRF board, a `-merged.bin` for a Heltec. It refuses a port or flash size of another board. Settings that Terp saved on the board earlier win over the form; the app says so when it finds them. MQTT, Telnet, the room and pasted region commands are only on the [setup page](setup.md). This hasn't been tried on a board yet.
+
 There is no download of it yet either. Start it from a copy of this repository:
 
 ```sh
