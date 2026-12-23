@@ -47,11 +47,19 @@ embassy-futures = "0.1.1"
 embedded-io-async = "0.7.0"
 
 [profile.release]
-# 3 takes the RAK4631 past the firmware size limit in CONTRIBUTING.md.
-opt-level = 2
+# At 2 the firmware is 150 KiB larger, which leaves no room under the limit in
+# CONTRIBUTING.md. The processor mostly waits for the radio.
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 debug = 2
+
+# Checking a signature is the longest computation there is.
+[profile.release.package.curve25519-dalek]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
 
 [[bin]]
 name = "terp-rak4631"
