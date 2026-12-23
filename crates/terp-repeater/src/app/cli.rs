@@ -1005,6 +1005,11 @@ async fn handle_command<P: Platform, S: Storage>(
         return Some(command_response(request, output));
     }
 
+    if command == "mailbox" || command.starts_with("mailbox ") {
+        let output = super::mailbox::command(command["mailbox".len()..].trim(), context).await;
+        return Some(command_response(request, output));
+    }
+
     if command == "wifi status" {
         let output = if !request.privilege.is_privileged() {
             denied_text()
