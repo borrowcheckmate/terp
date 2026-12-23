@@ -239,9 +239,7 @@ export function buildSettings(profiles, answers) {
 
   const name = answers.name.trim();
   if (!name) errors.name = 'Give the repeater a name.';
-  else if (/[[\]\\:,?*]/.test(name)) errors.name = 'A name may not hold [ ] \\ : , ? or *.';
-  else if (control.test(name)) errors.name = 'A name must be one line.';
-  else if (bytes(name) > LIMITS.name) errors.name = tooLong(name, LIMITS.name);
+  else if (wrongName(name)) errors.name = wrongName(name);
   values['node.name'] = name;
 
   const password = answers.password;
@@ -282,6 +280,23 @@ export function buildSettings(profiles, answers) {
   if (control.test(owner)) errors.owner = 'This must be one line. Use | to start a new line.';
   else if (bytes(owner) > LIMITS.ownerInfo) errors.owner = tooLong(owner, LIMITS.ownerInfo);
   if (owner) values['owner.info'] = owner;
+
+  if (answers.room) {
+    const roomName = (answers.roomName ?? '').trim();
+    const roomPassword = answers.roomPassword ?? '';
+    if (wrongName(roomName)) errors.roomName = wrongName(roomName);
+    if (roomPassword !== roomPassword.trim() || control.test(roomPassword)) {
+      errors.roomPassword = 'A password may not start or end with a space.';
+    } else if (bytes(roomPassword) > LIMITS.password) {
+      errors.roomPassword = tooLong(roomPassword, LIMITS.password);
+    } else if (roomPassword && roomPassword === password) {
+      errors.roomPassword = 'Choose another one than the admin password, which gives control over the repeater.';
+    }
+    values.room = 'on';
+    if (roomName) values['room.name'] = roomName;
+    values['room.password'] = roomPassword;
+    values['room.read.only'] = answers.roomReadOnly ? 'on' : 'off';
+  }
 
   for (const [field, key] of [['advert', 'advert.interval'], ['floodAdvert', 'flood.advert.interval']]) {
     const value = (answers[field] ?? '').trim();
@@ -341,6 +356,13 @@ export function buildSettings(profiles, answers) {
     .map(([key, value]) => `${key}=${escapeValue(value)}\n`)
     .join('');
   return { errors, paste, text };
+}
+
+/** Why the firmware refuses `name`, or an empty text. */
+function wrongName(name) {
+  if (/[[\]\\:,?*]/.test(name)) return 'A name may not hold [ ] \\ : , ? or *.';
+  if (control.test(name)) return 'A name must be one line.';
+  return bytes(name) > LIMITS.name ? tooLong(name, LIMITS.name) : '';
 }
 
 const tooLong = (value, limit) =>

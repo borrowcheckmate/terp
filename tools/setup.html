@@ -204,6 +204,7 @@
         <p class="error" id="lon-error"></p>
       </div>
     </div>
+    <p class="warn" id="abroad" role="status"></p>
     <div class="pair" id="wifi" hidden>
       <div class="field">
         <label for="wifiSsid">Wi-Fi name <span>(optional)</span></label>
@@ -290,6 +291,22 @@
         <p class="error" id="floodAdvert-error"></p>
         <small id="floodAdvert-note">This uses much airtime, so not often. 0 is never.</small>
       </div>
+    </div>
+    <label class="choice"><input type="checkbox" id="room"><span>Room server: a message board in the MeshCore app, next to the repeater</span></label>
+    <div id="room-fields" hidden>
+      <div class="pair">
+        <div class="field">
+          <label for="roomName">Name of the room <span>(empty: the repeater's name with Room after it)</span></label>
+          <input id="roomName" aria-describedby="roomName-error">
+          <p class="error" id="roomName-error"></p>
+        </div>
+        <div class="field">
+          <label for="roomPassword">Password to read and post <span>(empty: everyone can)</span></label>
+          <input type="password" id="roomPassword" autocomplete="new-password" aria-describedby="roomPassword-error">
+          <p class="error" id="roomPassword-error"></p>
+        </div>
+      </div>
+      <label class="choice"><input type="checkbox" id="roomReadOnly"><span>Everyone may read, also without the password</span></label>
     </div>
     <label class="choice" id="rx"><input type="checkbox" id="rxAmplifier" checked><span>Receive amplifier on. Only the V4.3 can switch it.</span></label>
     <div id="network">

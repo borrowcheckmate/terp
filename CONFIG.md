@@ -295,7 +295,7 @@ within each other. Here they can't, so there is one step: everything but the own
 
 A room is a message board that anyone with its password can read and post on with the MeshCore app.
 Terp can run one next to the repeater, on the same board. To the app it is a node of its own, with
-its own name and key. It is off by default.
+its own name and key. It is off by default. The [setup page](docs/src/setup.md) can turn it on in a new firmware file.
 
 | Command | Default | Accepted values | What it does |
 | --- | --- | --- | --- |

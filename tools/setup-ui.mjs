@@ -3,7 +3,7 @@
 import { fillSettings, readSettings } from './firmware-settings.mjs';
 import { installPanel, wifiPanel } from './install-ui.mjs';
 import { BOARDS, KINDS, loadIndex, publishedFile, releaseFile } from './install.mjs';
-import { label, places, suggest } from './nl-regions.mjs';
+import { abroad, label, places, suggest } from './nl-regions.mjs';
 import { describePower } from './power.mjs';
 import * as setup from './setup.mjs';
 
@@ -16,8 +16,9 @@ const device = () => form.elements.device?.value ?? '';
 const TEXTS = [
   'name', 'password', 'password2', 'lat', 'lon', 'wifiSsid', 'wifiPass', 'paste', 'power', 'antenna',
   'owner', 'advert', 'floodAdvert', 'mqttHost', 'mqttIata', 'mqttUser', 'mqttPass',
+  'roomName', 'roomPassword',
 ];
-const CHECKS = ['lowVoltage', 'rxAmplifier', 'telnet'];
+const CHECKS = ['lowVoltage', 'rxAmplifier', 'telnet', 'room', 'roomReadOnly'];
 /** The fields a device fills in that the owner changed by hand. */
 const changed = new Set();
 const FIRMWARE = new URL('../firmware/', import.meta.url);
@@ -137,6 +138,8 @@ function preview() {
   const picked = setup.countries(profiles)[country()];
   for (const part of document.querySelectorAll('[data-country]')) part.hidden = part.dataset.country !== country();
   show('radio-note', setup.describeRadio(picked.settings));
+  show('abroad', abroad(country(), $('lat').value, $('lon').value));
+  $('room-fields').hidden = !$('room').checked;
   const paste = setup.parsePaste($('paste').value);
   const wrong = paste.errors.length > 0;
   setError('paste', wrong ? `${paste.errors.join('\n')}\nNothing from this text is used. Correct it or empty the field.` : '');
