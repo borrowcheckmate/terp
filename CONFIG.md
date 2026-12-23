@@ -185,26 +185,6 @@ Telnet has the same privilege level as the serial console and requires no additi
 | --- | --- | --- | --- |
 | `set sensor.interval <minutes>` | `10` | Whole minutes, `0` = never | How often it reads its sensors. |
 | `set usb.console <state>` | `on` | `on`, `off` | Commands over USB. Applies after a reboot. Before turning it off, make sure you can log in another way: USB is how you recover a forgotten password. |
-| `set firmware.ident <name>` | `official` | `official`, `terp` | What it calls itself to others. See below. |
-
-With `firmware.ident` set to `official`, what others can see names the official MeshCore 1.19.0
-firmware, not Terp, because the name of a firmware few people run tells who runs it:
-
-- `ver` from the MeshCore app and the owner info answer `v1.19.0-a292187 (Build: 03-Dec-2026)` and
-  `v1.19.0-a292187`, as the official release does. Over USB or Telnet, `ver` adds the real version
-  after it, for example `(Terp 0.3.2+1a2b3c4d underneath)`.
-- MQTT reports the `ver` answer as `firmware_version`, `meshcoretomqtt/1.3.0.0-preview-9b4e022`
-  as `client_version`, and connects as `meshcore_` and the first 7 bytes of the public key, with
-  `_1` or `_2` after it for the second or third server, as the meshcoretomqtt bridge does.
-
-With `terp` it reports `Terp` and its own version everywhere, and MQTT connects as
-`terp-<key>-<n>` with `Terp MQTT` as `client_version`. The old value `mcrs` still works and
-becomes `terp`.
-
-The setting only changes these strings. What the repeater does can still give it away: when it
-sends and how long it waits, the larger memory of packets it has seen, the extra filters and limits
-of this page, the settings it answers to, the MQTT status fields and their order, the Telnet
-greeting and the update page.
 
 ### Forwarding limits
 
@@ -407,8 +387,10 @@ The firmware has some opinionated defaults when compared to the official repeate
 * Guest telemetry access is always allowed without a password. Everyone likes being able to see
   which repeaters can hear which other repeaters, so that anyone can help to improve coverage
   when needed.
-* A RAK4631 looks for SHTC3 (RAK1901), LPS22HB (RAK1902), SHT4x, AHT10/AHT20, BME280 and BMP280
-  sensors on its I²C bus at the start, as the official firmware does. Guests see only the battery
-  and the chip's temperature, as with the official firmware; admins and read-only logins also see
-  the sensors.
+* A RAK4631 looks for these sensors on its I²C bus at the start, as the official firmware does:
+  SHTC3 (RAK1901), LPS22HB (RAK1902), BME680 (RAK1906), SHT4x, AHT10/AHT20, BME280, BMP280,
+  BMP085/BMP180, the power monitors INA219, INA226, INA260 and INA3221, MLX90614, VL53L0X and the
+  RAK12035 soil moisture sensor. A BME680 reports no air quality index, which needs Bosch's closed
+  library. Guests see only the battery and the chip's temperature, as with the official firmware;
+  admins and read-only logins also see the sensors.
   `set sensor.interval 0` stops all sensor readings.

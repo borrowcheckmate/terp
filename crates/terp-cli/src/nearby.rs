@@ -10,7 +10,7 @@ use crate::companion::{Companion, Contact, REPEATER, Transport};
 
 /// Settings that both firmwares may know. Secrets are left out: they would
 /// end up in a file on this computer.
-pub const SETTINGS: [&str; 50] = [
+pub const SETTINGS: [&str; 49] = [
     "name",
     "radio",
     "tx",
@@ -51,7 +51,6 @@ pub const SETTINGS: [&str; 50] = [
     "lowvoltage.interval",
     "sensor.interval",
     "tier",
-    "firmware.ident",
     "dc.gate",
     "dc.gate.thresh",
     "dc.gate.hyst",
@@ -237,7 +236,12 @@ impl<T: Transport> Session<'_, T> {
 
     fn read(&mut self) -> Result<Reading, String> {
         let board = self.ask("board")?;
-        let version = self.ask("ver")?;
+        let mut version = self.ask("ver")?;
+        // Until December 2026 Terp called itself the official firmware over the
+        // mesh. Only Terp has this setting.
+        if !is_ours(&version) && self.value("get firmware.ident")?.is_some() {
+            version += " (Terp)";
+        }
         let key = self
             .ask("get public.key")?
             .trim_start_matches("> ")

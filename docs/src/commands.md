@@ -5,7 +5,7 @@ Run these over USB or Telnet, or log in from the MeshCore app with the admin pas
 | Command | What it does |
 | --- | --- |
 | `status` | How the repeater is doing |
-| `ver` | Firmware version, as [`firmware.ident`](settings.md#device) sets it |
+| `ver` | Firmware name and version |
 | `board` | Type of board |
 | `identity` | Public key, name and location |
 | `neighbours` | Repeaters it heard directly |

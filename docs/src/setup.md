@@ -3,6 +3,10 @@
 
 [Open the form on its own](https://borrowcheckmate.github.io/terp/tools/setup.html)
 
+## Change a repeater that already runs Terp
+
+Connect it with a USB cable, fill in the form and open **Or change a repeater that already runs Terp** at the bottom. This needs Chrome or Edge on a computer. The repeater keeps its identity, and whatever you leave empty stays as it was. Its regions stay too, unless there are commands in step 6: then it gets exactly those. The page checks what the repeater saved and restarts it. This has not been tried on a real board yet.
+
 ## Dutch regions
 
 A repeater only passes on messages for its [regions](settings.md#regions). In step 6 of the form, type your town or village, or leave it empty to use the location you filled in, and click **Suggest regions**. The commands appear in the field below, where you can change them. Nothing about your place is sent anywhere.

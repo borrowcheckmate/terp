@@ -67,6 +67,10 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
     let mut storage = NrfStorage::new(Nvmc::new(p.NVMC));
     let mut watchdog = sleep::check_startup_voltage(&mut battery, &mut storage, p.WDT).await;
     storage.initialize();
+    // WB_IO2 powers the WisBlock slots, which the official firmware leaves on.
+    // Sensors are looked for only once, so give them time to start.
+    let mut sensor_power = Output::new(p.P1_02, Level::High, OutputDrive::Standard);
+    embassy_time::Timer::after_millis(500).await;
     radio_power.set_high();
     embassy_time::Timer::after_millis(10).await;
     nss.set_high();
@@ -178,6 +182,7 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
     drop(radio);
     drop(spim);
     drop(sensors);
+    sensor_power.set_low();
     nss.set_low();
     reset.set_low();
     radio_power.set_low();

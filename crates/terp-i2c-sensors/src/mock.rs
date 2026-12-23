@@ -65,6 +65,58 @@ impl I2c for Bus {
     }
 }
 
+impl<D: Device + ?Sized> Device for Box<D> {
+    fn write(&mut self, bytes: &[u8]) {
+        (**self).write(bytes);
+    }
+
+    fn read(&mut self, buffer: &mut [u8]) {
+        (**self).read(buffer);
+    }
+}
+
+/// A chip with 16-bit registers, most significant byte first. A write of the
+/// top bit of register 0 puts that register back as after a reset.
+#[derive(Clone)]
+pub struct Words(Rc<RefCell<(BTreeMap<u8, u16>, u8)>>, u16);
+
+impl Words {
+    pub fn new(values: &[(u8, u16)], config: u16) -> Self {
+        let mut registers: BTreeMap<u8, u16> = values.iter().copied().collect();
+        registers.insert(0, config);
+        Self(Rc::new(RefCell::new((registers, 0))), config)
+    }
+
+    pub fn get(&self, register: u8) -> u16 {
+        self.0.borrow().0.get(&register).copied().unwrap_or(0)
+    }
+}
+
+impl Device for Words {
+    fn write(&mut self, bytes: &[u8]) {
+        let mut state = self.0.borrow_mut();
+        match *bytes {
+            [register] => state.1 = register,
+            [register, high, low] => {
+                let mut value = u16::from_be_bytes([high, low]);
+                if register == 0 && value & 0x8000 != 0 {
+                    value = self.1;
+                }
+                state.0.insert(register, value);
+                state.1 = register;
+            }
+            _ => {}
+        }
+    }
+
+    fn read(&mut self, buffer: &mut [u8]) {
+        let value = self.get(self.0.borrow().1).to_be_bytes();
+        for (byte, value) in buffer.iter_mut().zip(value) {
+            *byte = value;
+        }
+    }
+}
+
 pub struct NoDelay;
 
 impl DelayNs for NoDelay {

@@ -224,8 +224,8 @@ async fn mqtt_status_json<P: Platform, S: Storage>(
                 config.repeat_enabled(),
                 config.node_name(),
                 context.platform.model(),
-                &crate::app::ident::mqtt_firmware_version(config.official_ident()),
-                crate::app::ident::mqtt_client_version(config.official_ident()),
+                crate::VERSION,
+                "Terp MQTT",
                 config.radio(),
                 context.platform.now_seconds(),
                 crate::app::mqtt::StatusStats {
@@ -276,8 +276,7 @@ async fn mqtt_connected<
     })?;
     let topic = mqtt::packets_topic(config, &public_key);
     let status = mqtt::status_topic(&topic);
-    let official = context.with_config(|config| config.official_ident()).await;
-    let client_id = crate::app::ident::mqtt_client_id(official, &public_key, index);
+    let client_id = mqtt::client_id(&public_key, index);
     let pong = transport::Pong::new();
     let ack = Signal::<NoopRawMutex, ()>::new();
     let mut reader = transport::Reader::new(reader, websocket, &pong);

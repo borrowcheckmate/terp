@@ -14,3 +14,5 @@ pub use platform::Platform;
 pub use repeater::{Repeater, SleepRequest};
 
 pub const VERSION: &str = env!("MESHCORE_FIRMWARE_VERSION");
+/// The name and version, as `ver` answers.
+pub const TERP_VERSION: &str = concat!("Terp ", env!("MESHCORE_FIRMWARE_VERSION"));
