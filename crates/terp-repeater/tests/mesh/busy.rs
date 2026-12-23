@@ -70,6 +70,23 @@ fn a_repeater_without_the_gate_passes_other_regions_when_busy() {
     assert!(mesh.ask(0, "stats-filter").contains(r#""gate":0}"#));
 }
 
+#[test]
+fn direct_message_spam_straight_from_a_phone_gets_a_small_part() {
+    let mut mesh = Mesh::running(&[Firmware::OursDutch], &[(1, 0)], 1);
+    let mut repeated = |ids: std::ops::Range<u32>| {
+        let before = mesh.sent_by(0).len();
+        for id in ids {
+            mesh.inject(&load::direct_message(b'D', id));
+            mesh.run_ms(1_000);
+        }
+        mesh.sent_by(0).len() - before
+    };
+    // Over the start of the spam, 60 a minute for three minutes.
+    repeated(0..60);
+    let later = repeated(60..180);
+    assert!(later <= 8, "{later}");
+}
+
 fn flood_direct_messages(mesh: &mut Mesh, count: u32) -> usize {
     let before = sent(mesh, 0, PayloadKind::TextMessage);
     for id in 0..count {
