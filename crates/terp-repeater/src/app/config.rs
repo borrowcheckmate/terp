@@ -2,6 +2,7 @@ use super::{
     LoopDetection,
     busy::GateSettings,
     channel_filter::{ChannelFilter, MAX_AGE_MINUTES},
+    delivery::DeliverySettings,
     direct_limit::DirectLimit,
     identity::{self, Identity, PrivateKey},
     official::OfficialFiles,
@@ -84,6 +85,7 @@ pub struct AppConfig {
     loop_detection: LoopDetection,
     multi_acks: bool,
     advert_limit_drops: bool,
+    delivery: DeliverySettings,
     tx_preamble: TxPreamble,
     channel_filter: ChannelFilter,
     direct_rate: DirectLimit,
@@ -428,6 +430,7 @@ impl AppConfig {
             loop_detection: stored.loop_detection,
             multi_acks: stored.multi_acks,
             advert_limit_drops: stored.advert_limit_drops,
+            delivery: stored.delivery,
             tx_preamble: stored.tx_preamble,
             channel_filter: stored.channel_filter,
             direct_rate: stored.direct_rate,
@@ -698,6 +701,8 @@ impl AppConfig {
             "loop.detect" => self.loop_detection = defaults.loop_detection,
             "multi.acks" => self.multi_acks = defaults.multi_acks,
             "advert.limit" => self.advert_limit_drops = defaults.advert_limit_drops,
+            "direct.resend" => self.delivery.resend = defaults.delivery.resend,
+            "flood.skip" => self.delivery.skip = defaults.delivery.skip,
             "radio.preamble" => self.tx_preamble = defaults.tx_preamble,
             "filter.malformed" => self.channel_filter.malformed = defaults.channel_filter.malformed,
             "filter.age" => self.channel_filter.age_minutes = defaults.channel_filter.age_minutes,
@@ -878,6 +883,15 @@ impl AppConfig {
 
     pub fn room_mut(&mut self) -> &mut RoomSettings {
         &mut self.room
+    }
+
+    /// `direct.resend` and `flood.skip`.
+    pub fn delivery(&self) -> DeliverySettings {
+        self.delivery
+    }
+
+    pub fn delivery_mut(&mut self) -> &mut DeliverySettings {
+        &mut self.delivery
     }
 
     /// `dc.gate`, and when the repeater counts as busy.
@@ -1252,6 +1266,7 @@ struct StoredAppConfig {
     loop_detection: LoopDetection,
     multi_acks: bool,
     advert_limit_drops: bool,
+    delivery: DeliverySettings,
     tx_preamble: TxPreamble,
     channel_filter: ChannelFilter,
     direct_rate: DirectLimit,
@@ -1319,6 +1334,7 @@ impl StoredAppConfig {
             loop_detection: LoopDetection::default(),
             multi_acks: false,
             advert_limit_drops: true,
+            delivery: DeliverySettings::default(),
             tx_preamble: TxPreamble::Official,
             channel_filter: ChannelFilter::new(false, 0),
             direct_rate: DirectLimit::Auto,
@@ -1386,6 +1402,7 @@ impl StoredAppConfig {
             loop_detection: config.loop_detection,
             multi_acks: config.multi_acks,
             advert_limit_drops: config.advert_limit_drops,
+            delivery: config.delivery,
             tx_preamble: config.tx_preamble,
             channel_filter: config.channel_filter.clone(),
             direct_rate: config.direct_rate,
@@ -1603,6 +1620,8 @@ fn decode_config_layer(
                     _ => return None,
                 };
             }
+            "direct.resend" => config.delivery.resend = parse_on_off(&value)?,
+            "flood.skip" => config.delivery.skip = parse_on_off(&value)?,
             "advert.limit" => {
                 config.advert_limit_drops = parse_advert_limit(&value)?;
             }
@@ -1932,6 +1951,12 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
     if config.direct_rate != defaults.direct_rate {
         let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
     }
+    if config.delivery.resend != defaults.delivery.resend {
+        let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
+    }
+    if config.delivery.skip != defaults.delivery.skip {
+        let _ = writeln!(&mut out, "flood.skip={}", on_off(config.delivery.skip));
+    }
     let (gate, default_gate) = (config.dc_gate, defaults.dc_gate);
     if gate.on != default_gate.on {
         let _ = writeln!(&mut out, "dc.gate={}", on_off(gate.on));
@@ -2118,6 +2143,8 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     );
     let _ = writeln!(&mut out, "filter.watch={}", filter.watch_list());
     let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
+    let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
+    let _ = writeln!(&mut out, "flood.skip={}", on_off(config.delivery.skip));
     let _ = writeln!(&mut out, "dc.gate={}", on_off(config.dc_gate.on));
     let _ = writeln!(&mut out, "dc.gate.thresh={}", config.dc_gate.threshold);
     let _ = writeln!(&mut out, "dc.gate.hyst={}", config.dc_gate.hysteresis);
@@ -3618,6 +3645,10 @@ mod tests {
             threshold: 9,
             hysteresis: 0,
         };
+        *config.delivery_mut() = DeliverySettings {
+            resend: !defaults().delivery.resend,
+            skip: !defaults().delivery.skip,
+        };
         let saved = encode_config_text(&StoredAppConfig::from_app_config(&config));
         assert!(
             core::str::from_utf8(&saved)
@@ -3628,6 +3659,7 @@ mod tests {
         let stored = AppConfig::from_stored(decoded, "storage");
         assert_eq!(stored.direct_rate(), config.direct_rate());
         assert_eq!(stored.dc_gate(), config.dc_gate());
+        assert_eq!(stored.delivery(), config.delivery());
         for setting in [
             "filter.malformed",
             "filter.age",
@@ -3636,10 +3668,13 @@ mod tests {
             "dc.gate",
             "dc.gate.thresh",
             "dc.gate.hyst",
+            "direct.resend",
+            "flood.skip",
         ] {
             config.unset(setting).unwrap();
         }
         assert_eq!(config.dc_gate(), defaults().dc_gate);
+        assert_eq!(config.delivery(), defaults().delivery);
         assert_eq!(config.channel_filter(), &defaults().channel_filter);
         assert_eq!(config.direct_rate(), defaults().direct_rate);
         for bad in [
@@ -3651,6 +3686,8 @@ mod tests {
             "filter.rate=02 5 0",
             "filter.rate=05 auto",
             "dc.gate=1",
+            "direct.resend=1",
+            "flood.skip=yes",
             "dc.gate.thresh=0",
             "dc.gate.thresh=101",
             "dc.gate.hyst=51",

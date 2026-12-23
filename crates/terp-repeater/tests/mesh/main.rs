@@ -6,6 +6,7 @@
 mod busy;
 mod compare;
 mod console;
+mod delivery;
 mod load;
 #[cfg(official)]
 #[path = "official/tests.rs"]
@@ -455,6 +456,8 @@ fn malformed_and_old_public_messages_are_not_repeated() {
 #[test]
 fn flooded_direct_messages_are_limited_and_routed_ones_are_not() {
     let mut mesh = Mesh::running(&[Firmware::OursDutch; 2], &[(2, 0), (0, 1)], 1);
+    // Resends would count as more messages.
+    assert!(mesh.ask(0, "set direct.resend off").contains("OK"));
     assert!(mesh.ask(0, "filter rate 02 2 60").contains("OK"));
     assert!(mesh.ask(0, "filter rate").contains("> 02 2 60"));
     assert!(mesh.ask(0, "filter rate 05 2 60").contains("Error"));

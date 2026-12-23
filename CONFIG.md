@@ -208,6 +208,27 @@ Telnet has the same privilege level as the serial console and requires no additi
 Each advert counts once, however often it is heard. With `advert.limit` set to `count`, the numbers
 are what `drop` would give.
 
+### Getting messages across
+
+| Command | Default | Accepted values | What it does |
+| --- | --- | --- | --- |
+| `set direct.resend <state>` | `on` | `on`, `off` | Sends a message with a known route again when the next repeater isn't heard passing it on. |
+| `set flood.skip <state>` | `on` | `on`, `off` | When a lot is on the air, leaves out our copy of a flood that two other repeaters were heard repeating. |
+
+With `direct.resend`, a packet goes up to 3 more times to the next repeater, and up to 2 more times
+to a receiver that should answer. Confirmations and answers go once more to their receiver, if the
+repeater is quiet. It waits about 3 times the packet's length in between, and resends at most 30
+times a minute.
+
+`flood.skip` works while packets of others fill at least 25% of the last minute. It never leaves out
+a flood that a neighbour needs: one that got at least 30% of its recent floods through this repeater
+and wasn't heard repeating this one. Flooded direct messages are always repeated, within
+`filter rate`.
+
+`stats-delivery` shows what both did since startup, for example
+`{"resent":41,"arrived_after_resend":25,"skipped":130}`. A resend whose arrival can't be heard is not
+in `arrived_after_resend`.
+
 ### Group messages on public channels
 
 Anyone can read the Public channel and hashtag channels, whose key is derived from the name. A
@@ -373,6 +394,10 @@ The firmware has some opinionated defaults when compared to the official repeate
   typical repeater, and 5 while the repeater is busy, as it advises for a busy or abused one:
   `filter rate 02 auto`. In the simulated mesh that keeps 79–88% of group messages under spam of
   flooded direct messages instead of 48–60%, and loses no honest flooded direct messages.
+* `direct.resend` and `flood.skip` are on. In the simulated mesh, resending raises the messages that
+  arrive over 9 hops on the first try from 38% to 79%, and with skipping 84% arrive in a dense,
+  busy mesh, against 56% with the official firmware. See [the measurements](docs/src/simulated-mesh.md#known-routes-and-dense-meshes).
+  Resending costs airtime only on the route itself, and official firmware ignores a second copy.
 * Busy is above 8% of the time transmitting, and quiet again below 5%. Dutch MeshCore's 5% and 2%
   made the strict limit hold back honest flooded direct messages at 10 a minute.
 * `dc.gate` is off. Against spam in another region it keeps 99% of the own region's messages

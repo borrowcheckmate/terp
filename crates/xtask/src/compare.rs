@@ -337,7 +337,8 @@ fn build_official(work: &Path, shim: &Path) -> Result<(), String> {
 
 /// Against the official firmware. `play` only writes `target/mesh.html`,
 /// `load` measures spam and throughput, `capacity` the highest rate at which
-/// 90% and 75% of the messages still arrive, `chart` the README's chart.
+/// 90% and 75% of the messages still arrive, `delivery` messages with a route and
+/// a dense mesh, `chart` the README's chart.
 pub fn official(mode: Option<&str>) -> Result<(), String> {
     let root = root();
     let shim = root
@@ -408,6 +409,16 @@ pub fn official(mode: Option<&str>) -> Result<(), String> {
             )?;
             print_file(&work.join("capacity"))
         }
+        Some("delivery") => test(
+            // In threads the simulations wait for each other.
+            &[
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+                "load::delivery::",
+            ],
+            &[],
+        ),
         Some("chart") => test(
             &["--ignored", "load::table::write_chart"],
             &[("MESH_AFTER", root.join("docs/src"))],

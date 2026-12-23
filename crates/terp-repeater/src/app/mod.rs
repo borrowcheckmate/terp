@@ -6,6 +6,7 @@ mod channel_filter;
 pub mod cli;
 pub mod config;
 mod crypto;
+mod delivery;
 mod direct_limit;
 pub mod discovery;
 pub mod identity;
@@ -163,6 +164,7 @@ pub struct AppContext<P, S> {
     channel_refused: Cell<channel_filter::Refused>,
     direct_limiter: RefCell<direct_limit::DirectLimiter>,
     busy: RefCell<busy::Busy>,
+    delivery: delivery::Delivery,
     discover_limiter: RateLimiter,
     anonymous_limiter: RateLimiter,
     started_at_ms: u64,
@@ -223,6 +225,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             channel_refused: Cell::new(channel_filter::Refused::default()),
             direct_limiter: RefCell::new(direct_limit::DirectLimiter::default()),
             busy: RefCell::new(busy::Busy::default()),
+            delivery: delivery::Delivery::new(),
             // The same limits as the official firmware.
             discover_limiter: RateLimiter::new(4, 120_000),
             anonymous_limiter: RateLimiter::new(4, 180_000),
@@ -718,6 +721,8 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
                     dedup_signature: None,
                     post_tx_action: None,
                     is_forward: true,
+                    resend: None,
+                    heard_from: Vec::new(),
                 };
                 if self.outbound.try_send(queued).is_err() {
                     warn!("Multi-ACK: extra copy could not be queued");
@@ -747,6 +752,8 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             dedup_signature,
             post_tx_action,
             is_forward: dedup_signature.is_some(),
+            resend: None,
+            heard_from: Vec::new(),
         };
         self.outbound.try_send(queued)
     }
@@ -944,6 +951,10 @@ struct QueuedTransmit {
     dedup_signature: Option<[u8; 8]>,
     post_tx_action: Option<cli::PostReplyAction>,
     is_forward: bool,
+    /// Set if it was sent before.
+    resend: Option<delivery::Resend>,
+    /// The repeaters whose copy of this flood was heard while it waits.
+    heard_from: Vec<delivery::ShortHash>,
 }
 
 /// How many hops a flood has made, and 0 for any other packet.
@@ -1107,6 +1118,19 @@ impl SortedOutboundChannel {
             self.active.store(0, Ordering::Relaxed);
         });
         self.changed.signal(());
+    }
+
+    /// Takes out the first packet that `wanted` accepts.
+    fn remove(&self, wanted: impl FnMut(&mut QueuedTransmit) -> bool) -> Option<QueuedTransmit> {
+        let removed = self.queue.lock(|queue| {
+            let mut queue = queue.borrow_mut();
+            let index = queue.iter_mut().position(wanted)?;
+            Some(queue.remove(index))
+        });
+        if removed.is_some() {
+            self.changed.signal(());
+        }
+        removed
     }
 
     fn complete_current(&self) {
@@ -1367,6 +1391,7 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
             let region = context.packet_region_label(&protocol_packet).await;
             protocol_log::log_packet(&protocol_packet, region.as_deref());
             let node_hash = context.node_hash().await;
+            context.update_waiting(&protocol_packet, &node_hash).await;
             context
                 .observe_neighbour_packet(
                     &protocol_packet,
@@ -1447,8 +1472,14 @@ async fn transmit_eligible_outbound<P: Platform, S: Storage, R>(
 where
     R: crate::platform::Radio,
 {
-    let (duty_cycle_percent, repeat_enabled) = context
-        .with_config(|config| (config.duty_cycle_percent(), config.repeat_enabled()))
+    let (duty_cycle_percent, repeat_enabled, resends) = context
+        .with_config(|config| {
+            (
+                config.duty_cycle_percent(),
+                config.repeat_enabled(),
+                config.delivery().resend,
+            )
+        })
         .await;
     let now_ms = context.platform.now_millis();
     context.outbound.promote(now_ms);
@@ -1552,6 +1583,9 @@ where
             && let Ok(signature) = packet.dedup_signature()
         {
             context.seen_packets.borrow_mut().touch(signature);
+        }
+        if resends {
+            context.plan_resend(&queued, &packet, radio_config);
         }
     }
 
@@ -2532,6 +2566,8 @@ mod tests {
             dedup_signature: None,
             post_tx_action: None,
             is_forward: false,
+            resend: None,
+            heard_from: Vec::new(),
         }
     }
 

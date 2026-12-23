@@ -50,6 +50,8 @@ pub enum Attack {
 pub enum Village {
     /// One phone.
     Phone,
+    /// The same, with everything half as far apart.
+    Dense,
     /// The phone and three other places.
     Spread,
     /// As `Spread`, and every other repeater runs the official firmware.
@@ -274,7 +276,7 @@ impl Sender {
 pub fn measure(firmware: Firmware, load: Load, seed: u32) -> Measured {
     let repeaters = ATTACK.transmitter();
     let spreaders = match load.village {
-        Village::Phone | Village::Direct | Village::Abroad => &[],
+        Village::Phone | Village::Dense | Village::Direct | Village::Abroad => &[],
         Village::Spread | Village::Mixed => SPREADERS,
     };
     let firmwares: Vec<_> = (0..repeaters)
@@ -284,7 +286,13 @@ pub fn measure(firmware: Firmware, load: Load, seed: u32) -> Measured {
             _ => firmware,
         })
         .collect();
-    let snr = ATTACK.fading_links_with(spreaders);
+    // Everything twice as near, so that nearly all repeaters hear each other.
+    let closeness = if load.village == Village::Dense {
+        2.0
+    } else {
+        1.0
+    };
+    let snr = ATTACK.fading_links_with(spreaders, closeness);
     let links: Vec<_> = snr.iter().map(|&(link, _)| link).collect();
     let mut mesh = Mesh::fading(&firmwares, &links, &snr, seed);
     let start = mesh.world.now.get();
@@ -412,6 +420,7 @@ pub fn measure(firmware: Firmware, load: Load, seed: u32) -> Measured {
 #[path = "load/capacity.rs"]
 mod capacity;
 mod chart;
+mod delivery;
 #[cfg(official)]
 #[path = "load/table.rs"]
 mod table;

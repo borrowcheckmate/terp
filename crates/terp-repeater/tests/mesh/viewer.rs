@@ -4,9 +4,9 @@ use crate::{
     hops,
     sim::{Firmware, Mesh, link},
 };
+use std::fmt::Write;
 use terp_protocol::Packet;
 use terp_repeater::app::discovery::discover_neighbours_request;
-use std::fmt::Write;
 
 mod attacks;
 mod drops;
@@ -73,14 +73,18 @@ impl Scene {
 
     /// Every link with `extra` radios as in `links_with`, with its average SNR.
     /// Those that `links_with` leaves out are weak.
-    pub fn fading_links_with(&self, extra: &[(f64, f64)]) -> Vec<((usize, usize), f64)> {
+    pub fn fading_links_with(
+        &self,
+        extra: &[(f64, f64)],
+        closeness: f64,
+    ) -> Vec<((usize, usize), f64)> {
         let mut radios = self.radios();
         radios.extend_from_slice(extra);
         let mut links = Vec::new();
         for b in 0..radios.len() {
             for a in 0..b {
                 let ((ax, ay), (bx, by)) = (radios[a], radios[b]);
-                let distance = (ax - bx).hypot(ay - by);
+                let distance = (ax - bx).hypot(ay - by) / closeness;
                 if distance < link::EDGE * self.range {
                     links.push(((a, b), link::snr_db(distance, self.range)));
                 }
@@ -247,7 +251,7 @@ impl Scene {
     }
 }
 
-const VILLAGE: &[(f64, f64)] = &[
+pub const VILLAGE: &[(f64, f64)] = &[
     (1.6, 2.2),
     (1.9, 4.6),
     (3.9, 1.2),
