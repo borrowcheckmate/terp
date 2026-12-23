@@ -5,9 +5,9 @@ use terp_repeater::{
     Repeater,
     app::{config::AppConfig, settings_block},
     platform::{
-        NoBattery, NoButton, NoDisplay, Storage,
+        Battery, NoButton, NoDisplay, Storage,
         led::NoLed,
-        sensors::{SensorReadings, Sensors},
+        sensors::{SensorReadings, SensorValue, Sensors},
         storage,
     },
 };
@@ -131,10 +131,20 @@ impl Storage for SimStorage {
     }
 }
 
-struct NoSensors;
+struct Measured(Rc<World>);
 
-impl Sensors for NoSensors {
-    async fn sample(&mut self, _readings: &mut SensorReadings) {}
+impl Sensors for Measured {
+    async fn sample(&mut self, readings: &mut SensorReadings) {
+        if let Some((_, temperature)) = self.0.measured.get() {
+            readings.push(2, SensorValue::Temperature(temperature));
+        }
+    }
+}
+
+impl Battery for Measured {
+    async fn millivolts(&mut self) -> Option<u16> {
+        self.0.measured.get().map(|(battery, _)| battery)
+    }
 }
 
 pub async fn run_repeater(
@@ -150,7 +160,7 @@ pub async fn run_repeater(
         seed,
         random: Cell::new(random_seed(seed, node)),
     };
-    let mut radio = SimRadio::new(world, node);
+    let mut radio = SimRadio::new(world.clone(), node);
     Repeater::new(
         platform,
         storage,
@@ -158,8 +168,8 @@ pub async fn run_repeater(
         &mut console,
         &mut NoDisplay,
         &mut NoButton,
-        &mut NoBattery,
-        &mut NoSensors,
+        &mut Measured(world.clone()),
+        &mut Measured(world),
         &mut NoLed,
     )
     .run(false, pending::<()>(), || {})

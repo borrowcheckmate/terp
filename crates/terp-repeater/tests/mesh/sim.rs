@@ -79,6 +79,9 @@ pub struct World {
     /// Added to every node's clock, which otherwise counts from the start as an
     /// unset one does.
     pub clock_offset_s: Cell<u32>,
+    /// The battery in mV and the temperature in 0.1 °C that every node measures,
+    /// which has neither otherwise. The official one then has 4000 mV.
+    pub measured: Cell<Option<(u16, i16)>>,
 }
 
 impl World {

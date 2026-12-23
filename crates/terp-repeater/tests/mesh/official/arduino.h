@@ -107,12 +107,18 @@ public:
   int year() const { return 0; }
 };
 
+// Encodes as the library does.
 class CayenneLPP {
+  std::string bytes;
+  void add(uint8_t channel, uint8_t type, int value) {
+    for (int byte : {(int)channel, (int)type, value >> 8, value}) bytes += (char)byte;
+  }
+
 public:
   explicit CayenneLPP(size_t) {}
-  void reset() {}
-  uint8_t *getBuffer() { return nullptr; }
-  uint8_t getSize() const { return 0; }
-  void addVoltage(uint8_t, float) {}
-  void addTemperature(uint8_t, float) {}
+  void reset() { bytes.clear(); }
+  uint8_t *getBuffer() { return (uint8_t *)&bytes[0]; }
+  uint8_t getSize() const { return bytes.size(); }
+  void addVoltage(uint8_t channel, float volts) { add(channel, 116, lround(volts * 100)); }
+  void addTemperature(uint8_t channel, float celsius) { add(channel, 103, lround(celsius * 10)); }
 };

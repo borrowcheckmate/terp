@@ -42,6 +42,22 @@ fn settings(text: &str) -> BTreeMap<&str, &str> {
         .collect()
 }
 
+/// Saved by a version that has them.
+#[test]
+fn the_read_only_role_is_kept() {
+    let key = "ab".repeat(32);
+    let mut config = defaults();
+    config.set_read_only_password("kijker").unwrap();
+    config.set_acl(&key, "read-only").unwrap();
+    let old = config.export_config(false);
+    assert!(old.contains("ro.password=kijker\n"));
+    assert!(old.contains(&format!("ro.acl.{key}=read-only\n")));
+    // An older version would refuse all settings over this.
+    assert!(!old.contains(&format!("\nacl.{key}")));
+    assert_kept(&old);
+    assert!(!config.export_config(true).contains("kijker"));
+}
+
 /// The old settings, and for those that did not exist yet our defaults.
 fn assert_kept(old: &str) {
     let ours = defaults().export_config(false);
@@ -51,6 +67,10 @@ fn assert_kept(old: &str) {
     // Made from the identity when the old version did not save one.
     expected.remove("node.name");
     expected.extend(UNSAVED);
+    assert_eq!(
+        expected["ro.password"], "",
+        "no default that lets someone in"
+    );
     expected.extend(settings(old));
 
     let mut disk = Disk(old.as_bytes().to_vec());

@@ -26,6 +26,7 @@ Kept, when the value fits what Terp allows:
 | Private key | The identity. It must match its public key |
 | Node name | Up to 31 characters. A name with any of `[ ] \ : , ? *` is not kept |
 | Admin password | Up to 64 characters |
+| Read-only password | |
 | Owner info | Up to 119 characters. A `\|` becomes a new line |
 | Radio: frequency, bandwidth, spreading factor, coding rate, TX power, RX gain | A value Terp does not accept is left out |
 | Location | Only if the official firmware shares it, and it is not 0 |
@@ -36,12 +37,12 @@ Kept, when the value fits what Terp allows:
 | Flood advert interval | |
 | Airtime limit | Turned into a percentage |
 | Regions | Up to 32. Each one allowed or denied, and the default region |
-| Admins | Only contacts with the admin role |
+| Admins and read-only contacts | On the access list. Read-write contacts become read-only, which gives them the same rights on a repeater |
 
 Not kept. Set these again if you need them:
 
-- The guest password and the read-only password.
-- Contacts that are not admins. Add them again with their keys.
+- The guest password. Guests need none.
+- Contacts with the guest role.
 - The hop limit for messages with a region, when it is lower than 63. Terp has no setting for it.
 - The GPS period, when GPS was on. GPS itself stays on, but Terp only drives a RAK12500 on a RAK4631.
 - Power saving, when it was on.

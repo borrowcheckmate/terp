@@ -1,6 +1,6 @@
 # Everyday commands
 
-Run these over USB or Telnet, or log in from the MeshCore app with the admin password. Without that password, the app can only use `status` and `neighbours`.
+Run these over USB or Telnet, or log in from the MeshCore app with the admin password. Without that password, the app can only use `status` and `neighbours`. That also holds for a [read-only password](settings.md).
 
 | Command | What it does |
 | --- | --- |

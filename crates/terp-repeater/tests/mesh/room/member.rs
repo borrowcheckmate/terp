@@ -1,5 +1,5 @@
-//! A member of a room, as the MeshCore apps behave. It has its own encryption,
-//! so that a mistake in the room's doesn't cancel out.
+//! A member of a room or a user of a repeater, as the MeshCore apps behave. It
+//! has its own encryption, so that a mistake in the firmware's doesn't cancel out.
 use aes::{
     Aes128,
     cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
@@ -32,7 +32,7 @@ pub struct Member {
     pub route: Option<Path>,
     /// Its own clock, which moves with every message.
     pub clock: u32,
-    /// Whether it confirms posts.
+    /// Whether it confirms posts and says which route a flood took.
     pub confirms: bool,
     /// Every post sent to it, repeated ones too.
     pub got: Vec<Post>,
@@ -136,10 +136,10 @@ impl Member {
         self.clock.to_le_bytes()
     }
 
-    /// A login that asks for the posts after `since`.
-    pub fn login(&mut self, password: &str, since: u32) -> Vec<u8> {
+    /// A login. Only one to a room has `since`, for the posts after that time.
+    pub fn login(&mut self, password: &str, since: Option<u32>) -> Vec<u8> {
         let mut plaintext = self.tick().to_vec();
-        plaintext.extend(since.to_le_bytes());
+        plaintext.extend(since.into_iter().flat_map(u32::to_le_bytes));
         plaintext.extend(password.bytes());
         let (mac, ciphertext) = self.encrypt(&plaintext);
         self.packet(Payload::AnonymousRequest(AnonymousRequestPayload {
@@ -209,7 +209,8 @@ impl Member {
                 if found.extra_type == Some(PayloadKind::Response) {
                     self.responses.push(found.extra_payload);
                 }
-                Some(self.route_back(path, None, Vec::new()))
+                self.confirms
+                    .then(|| self.route_back(path, None, Vec::new()))
             }
             Payload::TextMessage(payload) => {
                 let mut bytes = self.decrypt(payload)?;
