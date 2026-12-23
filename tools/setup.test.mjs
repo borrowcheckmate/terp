@@ -79,6 +79,10 @@ const fixtures = {
     lon: '5.12',
     wifiSsid: 'Thuis \\ net=1 #',
     wifiPass: 'wachtwoord #=\\',
+    room: true,
+    roomName: 'Buurt',
+    roomPassword: 'buur #1',
+    roomReadOnly: true,
     paste: `${envoyage}\nset tx 20\nset owner.info Post|Utrecht\nset advert.interval 180\nset loop.detect moderate`,
   }),
   uk: onDevice('rak4631', { country: 'uk' }),
@@ -203,6 +207,22 @@ describe('answers', () => {
     }
     assert.ok(build({ wifiSsid: 'net', wifiPass: 'x'.repeat(7) }).errors.wifiPass);
     assert.ok(build({ wifiPass: 'x'.repeat(8) }).errors.wifiSsid);
+  });
+
+  test('the room is only set when chosen', () => {
+    assert.doesNotMatch(build({ roomName: 'x', roomPassword: 'y' }).text, /^room/m);
+    const open = lines({ room: true });
+    for (const line of ['room=on', 'room.password=', 'room.read.only=off']) assert.ok(open.includes(line), line);
+    assert.ok(!open.some((line) => line.startsWith('room.name=')));
+  });
+
+  test('a room password the firmware or its owner would regret', () => {
+    const wrong = (roomPassword) => build({ room: true, roomPassword }).errors.roomPassword;
+    assert.match(wrong('geheim123'), /admin password/);
+    assert.ok(wrong(' x'));
+    assert.ok(wrong('x'.repeat(16)));
+    assert.equal(wrong('x'.repeat(15)), undefined);
+    assert.ok(build({ room: true, roomName: 'a:b' }).errors.roomName);
   });
 
   test('a name the firmware refuses', () => {

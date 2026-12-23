@@ -124,6 +124,22 @@ export function names(found) {
   return [...new Set(all.filter(Boolean))];
 }
 
+/** What was typed as a location, or `null` while it isn't one. */
+function location(lat, lon) {
+  const [y, x] = [lat, lon].map((value) => (value.trim() ? Number(value.trim().replace(',', '.')) : NaN));
+  return Number.isNaN(y) || Number.isNaN(x) ? null : { lat: y, lon: x };
+}
+
+/** A warning when the location doesn't fit the chosen country, or an empty text. */
+export function abroad(country, lat, lon) {
+  const at = location(lat, lon);
+  if (!at) return '';
+  const dutch = regionsAt(at) !== null;
+  if (country === 'nl' && !dutch) return 'This location is not in the Netherlands. Check it, or choose another country in step 3.';
+  if (country !== 'nl' && dutch) return 'This location is in the Netherlands. Check it, or choose the Netherlands in step 3.';
+  return '';
+}
+
 /**
  * A suggestion for the place the owner typed, or else for the location: the
  * commands for the field, or why there are none. `usual` are the regions of
@@ -137,9 +153,9 @@ export function suggest({ place = '', lat = '', lon = '' }, usual) {
     if (matches.length > 1) return { error: `Which one do you mean? ${matches.map(label).join(', ')}.` };
     found = regionsAt(matches[0], matches[0]);
   } else {
-    const [y, x] = [lat, lon].map((value) => (value.trim() ? Number(value.trim().replace(',', '.')) : NaN));
-    if (Number.isNaN(y) || Number.isNaN(x)) return { error: 'Type your town or village, or fill in the location above.' };
-    found = regionsAt({ lat: y, lon: x });
+    const at = location(lat, lon);
+    if (!at) return { error: 'Type your town or village, or fill in the location above.' };
+    found = regionsAt(at);
     if (!found) return { error: 'This location is not in the Netherlands.' };
   }
   const own = Object.entries(usual)

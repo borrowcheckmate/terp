@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import { compare, parseList } from './nl-agreement.mjs';
-import { findPlaces, label, names, places, regionsAt, suggest } from './nl-regions.mjs';
+import { abroad, findPlaces, label, names, places, regionsAt, suggest } from './nl-regions.mjs';
 import { countries, LIMITS, parsePaste, PROFILE_FILES, regionsFor } from './setup.mjs';
 
 const read = (name) => readFileSync(new URL(`../profiles/${name}`, import.meta.url), 'utf8');
@@ -78,6 +78,15 @@ test('a suffix without brackets does not tell names apart', () => {
     assert.equal(findPlaces(full).length, 1, full);
     assert.equal(findPlaces(full)[0].name, full);
   }
+});
+
+test('a location that does not fit the country', () => {
+  assert.equal(abroad('nl', '52.09', '5.12'), '');
+  assert.equal(abroad('uk', '51.5', '-0.12'), '');
+  assert.match(abroad('nl', '51,5', '-0.12'), /not in the Netherlands/);
+  assert.match(abroad('nl', '5.12', '52.09'), /not in the Netherlands/);
+  assert.match(abroad('uk', '52.09', '5.12'), /is in the Netherlands/);
+  for (const [lat, lon] of [['', ''], ['52', ''], ['x', '5']]) assert.equal(abroad('nl', lat, lon), '');
 });
 
 describe('the suggestion', () => {
