@@ -1,0 +1,14 @@
+[package]
+name = "terp-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/borrowcheckmate/terp"
+description = "A window to manage and update Terp and MeshCore repeaters"
+
+# Its own workspace, as terp-cli: the firmware's build stays without these libraries.
+[workspace]
+
+[dependencies]
+terp-cli = { path = "../terp-cli" }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }

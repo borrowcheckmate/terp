@@ -55,6 +55,17 @@ There is no download yet. With [Rust](https://rustup.rs) installed, put it in pl
 cargo install --path crates/terp-cli
 ```
 
+## In a window
+
+`terp-desktop` does the same in a window, on macOS, Windows and Linux: read a repeater on a USB cable with its self-test, change the settings that owners change most, download the firmware for all boards, and update an nRF board over USB or Bluetooth, also without internet. It asks before an update, and compares the key and settings afterwards. Reaching a repeater through a companion radio is only in `terp nearby`.
+
+There is no download of it yet either. Start it from a copy of this repository:
+
+```sh
+cd crates/terp-desktop
+cargo run --release
+```
+
 ## Testing on a USB cable
 
 `trace` and `test rx` work only on the USB console. Over the radio and over Telnet they are refused, so nobody away from the board can watch its traffic or try packets on it. `selftest` also works over Telnet and, for an admin, from the MeshCore app; there it answers in one line, `OK` or `WARN` with the short reasons, for example `WARN radio recovered 3x, sensors: none`.

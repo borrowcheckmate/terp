@@ -8,6 +8,7 @@ pub mod companion;
 pub mod console;
 pub mod dfu;
 pub mod firmware;
+pub mod install;
 pub mod nearby;
 pub mod package;
 pub mod settings;

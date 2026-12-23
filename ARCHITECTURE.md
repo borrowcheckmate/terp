@@ -12,6 +12,7 @@ crates/
   terp-nrf52840/     the nRF52840 chip; own target, outside the workspace
   terp-esp32/        the ESP32-S3 chip; own target, outside the workspace
   terp-cli/          `terp`, the command line for owners; own workspace
+  terp-desktop/      the same in a window; own workspace
   xtask/             `cargo xtask`: builds the firmware files, runs the comparisons
 boards/              one file per board: pins, radio settings, USB
 profiles/            settings per country or use, built in or chosen at build time
@@ -117,6 +118,8 @@ Earlier versions kept the settings in LittleFS, which `store/old.rs` only reads,
 
 `crates/terp-cli` is `terp`, the command line for owners, with its own workspace and lock file, so the firmware's build and tests stay without its libraries. `console.rs` sends commands over USB to Terp or the official firmware. Both echo what they get, so after each command it sends `get public.key`, and the full answer to that shows the command has finished, as the migration page does. `settings.rs` lists the settings it shows and reads `selftest`. `commands.rs` has the commands, on any port, so tests give it a simulated repeater; `main.rs` picks and opens the port. `update.rs` is `terp update`: it reads the key and `export config`, restarts the board into update mode with the 1200-baud touch, and compares both afterwards. `dfu.rs` speaks the serial protocol of Adafruit's bootloader as `tools/dfu.mjs` does, and its tests have a simulated bootloader; `package.rs` reads a `-dfu-ota.zip`. `ble_dfu.rs` is Nordic's legacy DFU over Bluetooth, ported from `nrf_ota`, with a simulated bootloader in its tests, and `bluetooth.rs` finds the one bootloader nearby and connects with `btleplug`. Commands after which the board restarts, such as `ota start`, go with `Console::last`, which sends no `get public.key` after them. A desktop app can later use the same library.
 
+`crates/terp-desktop` is a window (egui) on the library of `terp-cli`, so both change settings and update with the same code; `install.rs` there writes its progress to whatever is given, a terminal or the log in the window. `work.rs` runs one thing at a time on a thread beside the window, and catches its panics. `repeater.rs` reads a repeater and sends only the settings that changed, after checking them all.
+
 `crates/xtask` is `cargo xtask`, with only the standard library. `main.rs` has the boards and builds them into `dist/`. `images.rs` makes the files from the ELF: the flat image as `objcopy -O binary` makes it, the `.uf2`, and the `-dfu-ota.zip` with the entries and init packet of `adafruit-nrfutil dfu genpkg`, stored. The JavaScript tests use its `uf2` and `dfu-package` commands for their images, so the pages are tested against the files the release has. `compare.rs` runs the simulated mesh against another commit, and builds the official firmware for `compare-official`.
 
 - `esp32`: shared by the Heltec ESP32-S3 boards. Wi-Fi, update page, telnet and MQTT connections. Firmware has two update slots. It marks itself as working after the first watchdog check, or before a restart on purpose. Until then the official bootloader goes back to the previous app if it crashes. While updates are on, the page serves plain HTTP, and only `/update`, `/reboot` and `/status` are taken from the board itself (an IPv4 `Host`) or from `https://borrowcheckmate.github.io`, as `app/ota_page.rs` decides; any other `Origin` gets 403 before the body is read, and the setup page may read the answers. It sends no header that needs a CORS preflight, which the page does not answer, and pauses between requests, as the board takes one connection at a time. A failed upload leaves the old firmware selected: only a finished, verified image is activated.
@@ -132,7 +135,7 @@ In `crates/terp-repeater/tests/mesh/`, `sim.rs` implements `Platform` and `Radio
 | Workflow | Runs on | Does |
 | --- | --- | --- |
 | `unit-tests.yml` | PRs, `develop`, `main` | Tests, also of the settings tool, setup page and the simulated mesh page. A PR that changes only `**.md`, `docs/` or `tools/*.mjs`/`*.html` skips the Rust jobs. A PR that changes `crates/terp-repeater/src/`, `crates/terp-protocol/`, `crates/terp-repeater/tests/mesh/`, `crates/xtask/src/compare.rs` or `Cargo.lock` also compares with the base branch and with the official firmware |
-| `cli.yml` | PRs and `develop` that change `crates/terp-cli/` | Tests and lints `terp` |
+| `cli.yml` | PRs and `develop` that change `crates/terp-cli/` or `crates/terp-desktop/` | Tests and lints `terp`, and the window on Linux and Windows |
 | `check-firmware.yml` | PRs | Compiles every board and checks the firmware size |
 | `compare-official.yml` | Request | Compares with the official firmware on the simulated mesh |
 | `docs.yml` | PRs and `develop` that change `docs/`, `tools/`, `profiles/`, `README.md` or `CONFIG.md`; `development-build.yml` | Builds the website: the documentation in `docs/` with mdBook, the setup page, the migration page and the images of the pre-release `development`, named in `firmware/index.json`. Publishes it on GitHub Pages from `develop` |
