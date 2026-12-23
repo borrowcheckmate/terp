@@ -57,24 +57,23 @@ signals weaken with distance, how much they fade and what a short preamble costs
 </p>
 <p align="center"><a href="docs/src/performance.md">The numbers of the chart as a table</a></p>
 
-* **Normal and busy traffic:** about level. At 10 messages a minute Terp delivers 1.4 points
-  less, as its forwards collide more where repeaters have many neighbours
-  ([issue 100](https://github.com/borrowcheckmate/terp/issues/100)). At 45 messages a minute Terp
-  delivers a little more, and much sooner. [Issue 47](https://github.com/borrowcheckmate/terp/issues/47) has the details.
+* **Normal and busy traffic:** about level. At 10 messages a minute both deliver 98%. At
+  30 Terp delivers 1 point more from one phone, and as much from several places. At 45 from
+  several places it delivers 2 points more. [Issue 47](https://github.com/borrowcheckmate/terp/issues/47) has the details.
 * **Highest message rate:** level. From one phone, 90% of the messages arrive up to 22 a minute
   with both: 85 and 86% of the theoretical limit of 26 a minute, which is the same for both.
   This was measured before links differed in strength.
   See the [table](docs/src/simulated-mesh.md#highest-message-rate).
-* **Replayed messages:** Terp keeps 88 to 96%, the official firmware 37 to 51%.
-* **Adverts of one node:** Terp keeps 96%, the official firmware 63%.
-* **Junk on the Public channel:** Terp drops it and keeps 96%, the official firmware 48%.
-* **Flooded direct-message spam:** Terp limits it and keeps 66% of the real direct messages, the
+* **Replayed messages:** Terp keeps 90 to 98%, the official firmware 37 to 51%.
+* **Adverts of one node:** Terp keeps 98%, the official firmware 63%.
+* **Junk on the Public channel:** Terp drops it and keeps 98%, the official firmware 48%.
+* **Flooded direct-message spam:** Terp limits it and keeps 78% of the real direct messages, the
   official firmware 47%. When the spammer reaches several repeaters, each passes its own share
   ([issue 99](https://github.com/borrowcheckmate/terp/issues/99)).
-* **Junk on a channel the repeater can't read is not solved.** Both keep about 48%. To a
+* **Junk on a channel the repeater can't read is not solved.** Both keep about half. To a
   repeater it looks like real messages. The work on this is in
   [issue 11](https://github.com/borrowcheckmate/terp/issues/11).
-* **Spam in another region:** both keep about 48% by default. Before links differed in
+* **Spam in another region:** both keep about half by default. Before links differed in
   strength, `set dc.gate on` raised Terp to 99%. It is off, as it can cut off real messages of
   other regions.
 

@@ -34,7 +34,8 @@ use firmware::{DUTCH_REGIONS, NO_REGIONS, SimPosts, SimSettings, SimStorage, run
 
 const SNR_QUARTERS: i16 = 20;
 const RSSI: i16 = -90;
-/// Four symbols at the Dutch settings, as `channel_status` needs.
+/// Four symbols at the Dutch settings, rounded as in `official::run`, so that
+/// both firmwares notice a transmission equally soon.
 const DETECT_MS: u64 = 8;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -283,15 +284,14 @@ impl Radio for SimRadio {
         }
         // A scan covers eight symbols and needs about half of them to notice a
         // transmission, so two nodes that start together still collide.
-        let symbol_ms = u64::from(self.config().symbol_time_ms());
-        let end = self.world.now.get() + 8 * symbol_ms;
+        let end = self.world.now.get() + 2 * DETECT_MS;
         self.world.sleep_until(end).await;
         let sent = self.world.sent.borrow();
         let busy = sent[self.world.on_air_from(&sent, end)..]
             .iter()
             .any(|packet| {
                 self.world.hears(self.node, packet.from)
-                    && packet.start + 4 * symbol_ms <= end
+                    && packet.start + DETECT_MS <= end
                     && packet.end > end
             });
         drop(sent);

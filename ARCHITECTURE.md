@@ -66,7 +66,7 @@ Other modules in `app/`:
 | `room.rs`, `room/` | The room server: `handler.rs` answers packets, `members.rs` has who is logged in, `posts.rs` the last 32 posts |
 | `mailbox.rs` | Direct messages kept, still encrypted, for the companions in `mailbox`, until a new zero-hop advert shows that one is back. A message is dropped when a returned path or an ACK shows that the companion got it. An ACK names no message, so it only counts within 10 seconds, for the last one waiting |
 | `radio_recovery.rs` | A failed radio start is retried after 1, 2, 4 … seconds, then once a minute; three receive errors in a row reset the chip. After ten failed starts or thirty errors in a row the radio stops reporting progress, so the watchdog reboots the board |
-| `busy.rs` | Whether the repeater is busy, for `dc.gate`, `filter rate 02 auto` and `radio.preamble busy` |
+| `busy.rs` | Whether the repeater is busy, for `dc.gate`, `filter rate 02 auto` and `radio.preamble busy`, or quiet, for the wait on a busy channel |
 | `ota_page.rs` | Who may use the update page a board serves over Wi-Fi: the `Origin` and `Host` decision, without allocation |
 | `trace.rs`, `usb_test.rs` | `selftest`, in one line over the radio, and `trace` and `test rx`, only on the USB console. `test rx` runs the forwarding rules with `dry` set, which queues nothing and changes no state but the expiry of remote logins |
 | `mqtt.rs`, `mqtt/` | Packet reporting, with the `mqtt` feature |
@@ -79,7 +79,7 @@ Other modules in `app/`:
 
 Busy is the share of the last minute that the repeater transmitted, with what those two held back because it was busy, in six bins of 10 seconds: busy above `dc.gate.thresh`, quiet again below it minus `dc.gate.hyst`. The airtime it heard is shown, but doesn't count.
 4. An accepted packet goes into the outbound queue with a random delay. For a flood that is up to 2.5 times its airtime, and less with a higher `tier`.
-5. `radio_loop` sends it once the delay has passed, the duty cycle allows it and the channel is clear. Of the packets whose delay has passed, the one with the fewest hops goes first. A forwarded flood waits at most 10 seconds, anything else 2 minutes.
+5. `radio_loop` sends it once the delay has passed, the duty cycle allows it and the channel is clear. While the channel is busy it tries again after a random 0.25 to 0.75 times the airtime. For a forwarded flood that is up to 2.25 times when the repeater sent at most 3% of the last minute, as long waits only pay off in quiet traffic. Of the packets whose delay has passed, the one with the fewest hops goes first. A forwarded flood waits at most 10 seconds, anything else 2 minutes.
 
 Settings live in `profiles/defaults.conf`. A profile chosen at build time overrides them, and stored settings override both. Without a profile, a repeater that has no stored settings also gets the regions in `profiles/new-repeater.conf`.
 
