@@ -134,8 +134,8 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
     // As the Arduino core does; harmless next to a base board's own pull-ups.
     i2c_config.sda_pullup = true;
     i2c_config.scl_pullup = true;
-    // Room for the longest command a sensor driver sends from flash.
-    let mut i2c_buffer = [0; 4];
+    // Room for the longest command a sensor or GPS driver may send from flash.
+    let mut i2c_buffer = [0; 32];
     let i2c = Twim::new(
         p.TWISPI0,
         Irqs,
@@ -146,7 +146,8 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
     );
     let mut sensors = (
         terp_nrf52840::sensors::NrfSensors(embassy_nrf::temp::Temp::new(p.TEMP, Irqs)),
-        terp_i2c_sensors::I2cSensors::new(i2c, Delay),
+        // A RAK12500 in a slot shares the bus.
+        terp_i2c_sensors::I2cSensors::new(i2c, Delay).with_gps(),
     );
 
     let repeater = Repeater::new(

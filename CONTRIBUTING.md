@@ -38,6 +38,7 @@ Building firmware also needs:
 | `cargo xtask` | Every other task |
 | `node --test tools/*.test.mjs` | Tests of the web pages; they make their images with `cargo xtask`, and need `unzip` |
 | `cd crates/terp-cli && cargo test --locked` | Tests of `terp`, which has its own workspace |
+| `cd crates/terp-desktop && cargo test --locked` | Tests of the desktop app, also its own workspace |
 
 ## Simulated mesh
 
@@ -143,7 +144,7 @@ Firmware space is limited, so prefer `core`, `alloc` and what is already here. A
 - an active, trustworthy maintainer and a licence compatible with MIT,
 - a sentence in the PR on why it is needed and what it adds to the firmware size.
 
-`terp` in `crates/terp-cli` runs on a computer, so `no_std` and the firmware size don't apply there. The maintainer, the licence and the sentence on why still do.
+`terp` in `crates/terp-cli` and the window in `crates/terp-desktop` run on a computer, so `no_std` and the firmware size don't apply there. The maintainer, the licence and the sentence on why still do.
 
 ## Tests and data
 

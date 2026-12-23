@@ -9,7 +9,7 @@ use crate::{
     },
     platform::{
         OtaStatus, Platform, Storage,
-        sensors::{CHANNEL_SELF, SensorReadings, SensorValue},
+        sensors::{CHANNEL_SELF, GpsStatus, SensorReading, SensorReadings, SensorValue},
     },
 };
 use alloc::{format, string::String, string::ToString, vec, vec::Vec};
@@ -32,6 +32,7 @@ const ANON_REQ_TYPE_OWNER: u8 = 0x02;
 const ANON_REQ_TYPE_BASIC: u8 = 0x03;
 const REQ_TYPE_GET_STATUS: u8 = 0x01;
 const REQ_TYPE_GET_TELEMETRY_DATA: u8 = 0x03;
+const TELEM_PERM_LOCATION: u8 = 0x02;
 const TELEM_PERM_ENVIRONMENT: u8 = 0x04;
 const REQ_TYPE_GET_NEIGHBOURS: u8 = 0x06;
 const REQ_TYPE_GET_OWNER_INFO: u8 = 0x07;
@@ -724,8 +725,8 @@ async fn handle_binary_request<P: Platform, S: Storage>(
     }
 }
 
-/// In the official repeater's order: battery, sensors on channels 2 and up,
-/// then the node's own, such as the chip's temperature.
+/// In the official repeater's order: battery, position, sensors on channels 2
+/// and up, then the node's own, such as the chip's temperature.
 pub(super) fn telemetry_response(
     timestamp: u32,
     battery_millivolts: Option<u16>,
@@ -739,11 +740,18 @@ pub(super) fn telemetry_response(
         // which reports 2100 mV as 2.09 V.
         SensorValue::Voltage(millivolts / 10).encode_lpp(CHANNEL_SELF, &mut response);
     }
+    let is_position =
+        |r: &&SensorReading| r.channel == CHANNEL_SELF && matches!(r.value, SensorValue::Gps(_));
+    let position = readings
+        .iter()
+        .filter(|r| is_position(r) && permissions & TELEM_PERM_LOCATION != 0);
     let external = readings
         .iter()
         .filter(|r| r.channel != CHANNEL_SELF && permissions & TELEM_PERM_ENVIRONMENT != 0);
-    let own = readings.iter().filter(|r| r.channel == CHANNEL_SELF);
-    for reading in external.chain(own) {
+    let own = readings
+        .iter()
+        .filter(|r| r.channel == CHANNEL_SELF && !is_position(r));
+    for reading in position.chain(external).chain(own) {
         reading.value.encode_lpp(reading.channel, &mut response);
     }
     response
@@ -1086,6 +1094,30 @@ async fn handle_command<P: Platform, S: Storage>(
                     .await
             } else {
                 denied_text()
+            }
+        }
+        "gps" => match context.gps.get() {
+            Some(status) => {
+                let on = context.with_config(|config| config.gps_enabled()).await;
+                gps_text(on, status)
+            }
+            None => String::from("Error, gps provider not found"),
+        },
+        "gps on" | "gps off" => {
+            if context.gps.get().is_none() {
+                String::from("Error, gps toggle not found")
+            } else {
+                let on = command == "gps on";
+                match context
+                    .update_config(|config| {
+                        config.set_gps_enabled(on);
+                        Ok(())
+                    })
+                    .await
+                {
+                    Ok(()) => String::from("OK"),
+                    Err(error) => format!("Error: {}", error),
+                }
             }
         }
         "lowvoltage" => {
@@ -2741,6 +2773,16 @@ fn parse_hibernate_duration(value: &str) -> Option<core::time::Duration> {
         .then(|| core::time::Duration::from_secs(u64::from(minutes) * 60))
 }
 
+/// As the official firmware words it, without the age of the fix. The position
+/// itself only goes to those allowed to see it, in telemetry.
+fn gps_text(on: bool, status: GpsStatus) -> String {
+    match status.satellites {
+        _ if !on => String::from("> off, continuous"),
+        Some(count) => format!("> on, active, {} sats, continuous", count),
+        None => String::from("> on, active, no fix, continuous"),
+    }
+}
+
 fn help_text() -> String {
     String::from("Help: https://github.com/borrowcheckmate/terp/blob/develop/CONFIG.md")
 }
@@ -3550,6 +3592,42 @@ mod tests {
         assert_eq!(ask(&[0x03, 0, 0, 0, 0], RemotePrivilege::ReadOnly), own + 4);
         assert_eq!(ask(&[0x03, 0x04, 0, 0, 0], RemotePrivilege::ReadOnly), own);
         assert_eq!(ask(&[0x03, 0, 0, 0, 0], RemotePrivilege::Guest), own);
+    }
+
+    #[test]
+    fn position_needs_the_location_permission_and_comes_after_the_battery() {
+        use crate::platform::sensors::{SensorReadings, SensorValue};
+        let mut readings = SensorReadings::default();
+        readings.push(1, SensorValue::Temperature(235));
+        readings.push(1, SensorValue::Gps([12_345, -23_456, 1_234]));
+        readings.push(2, SensorValue::Temperature(-55));
+        let position = [1, 136, 0, 0x30, 0x39, 0xff, 0xa4, 0x60, 0, 0x04, 0xd2];
+        let all = super::telemetry_response(0, Some(4200), &readings, 0xff);
+        assert_eq!(all[8..19], position);
+        assert_eq!(all.len(), 4 + 4 + 11 + 4 + 4);
+        let masked = super::telemetry_response(0, Some(4200), &readings, !0x02);
+        assert_eq!(masked.len(), all.len() - position.len());
+        let guest = super::telemetry_response(0, None, &readings, 0);
+        assert_eq!(guest, [0, 0, 0, 0, 1, 103, 0, 235]);
+    }
+
+    #[test]
+    fn gps_commands_need_a_receiver_and_are_off_by_default() {
+        use super::super::crypto::tests::{TestPlatform, ready};
+        use crate::platform::sensors::GpsStatus;
+        let config = super::super::config::AppConfig::generated_defaults([1; 32]);
+        assert!(!config.gps_enabled());
+        let context = super::AppContext::new(TestPlatform, config, crate::platform::NoStorage);
+        let run = |command| {
+            let request = super::CliRequest::serial();
+            ready(super::handle_command(command, &context, request))
+                .unwrap()
+                .text
+        };
+        assert_eq!(run("gps"), "Error, gps provider not found");
+        assert_eq!(run("gps on"), "Error, gps toggle not found");
+        context.gps.set(Some(GpsStatus { satellites: None }));
+        assert_eq!(run("gps"), "> off, continuous");
     }
 
     #[test]

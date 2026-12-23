@@ -85,7 +85,7 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
     let now_ms = context.platform.now_millis();
     let mut schedules = initial.map(|interval| Schedule::new(interval, now_ms));
     let mut subscriptions = Schedule::new(0, now_ms);
-    let mut first_poll = true;
+    let mut gps_on = None;
     loop {
         // Reset before reading config so changes during processing remain latched.
         context.periodic_changed.reset();
@@ -108,13 +108,19 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
             },
             now_ms,
         );
+        let gps = context.with_config(|config| config.gps_enabled()).await;
+        // Also true at the start, for the first sample.
+        let gps_changed = gps_on.replace(gps) != Some(gps);
+        if gps_changed {
+            set_gps(sensors, &mut delay, gps).await;
+        }
         if current[2] == 0 {
             *context.sensor_readings.borrow_mut() = SensorReadings::default();
-        } else if sensor_due || push_due || first_poll {
+        } else if sensor_due || push_due || gps_changed {
             let readings = sample_sensors(sensors, &mut delay).await;
             *context.sensor_readings.borrow_mut() = readings;
         }
-        first_poll = false;
+        context.gps.set(sensors.gps());
         if push_due {
             super::subscription::push(context).await;
         }
@@ -191,6 +197,11 @@ async fn send_advert<P: Platform, S: Storage>(
         },
         Err(_) => error!("Periodic: {} advert queue full", kind),
     }
+}
+
+async fn set_gps<T: Sensors, D: DelayNs>(sensors: &mut T, delay: &mut D, on: bool) {
+    embassy_futures::select::select(sensors.set_gps(on), delay.delay_ms(SENSOR_SAMPLE_TIMEOUT_MS))
+        .await;
 }
 
 async fn sample_sensors<T: Sensors, D: DelayNs>(sensors: &mut T, delay: &mut D) -> SensorReadings {
