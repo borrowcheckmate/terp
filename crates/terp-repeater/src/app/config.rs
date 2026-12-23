@@ -69,6 +69,7 @@ pub struct AppConfig {
     ntp: String,
     wifi: WifiConfig,
     console_enabled: bool,
+    gps_enabled: bool,
     radio: RadioConfig,
     regions: RegionMap,
     region_capture: bool,
@@ -408,6 +409,7 @@ impl AppConfig {
             ntp: stored.ntp,
             wifi: stored.wifi,
             console_enabled: stored.console_enabled,
+            gps_enabled: stored.gps_enabled,
             radio: stored.radio,
             regions: stored.regions,
             region_capture: stored.region_capture,
@@ -516,6 +518,15 @@ impl AppConfig {
 
     pub fn set_console_enabled(&mut self, enabled: bool) {
         self.console_enabled = enabled;
+    }
+
+    /// Whether the GPS receiver runs; off unless the owner turns it on.
+    pub fn gps_enabled(&self) -> bool {
+        self.gps_enabled
+    }
+
+    pub fn set_gps_enabled(&mut self, enabled: bool) {
+        self.gps_enabled = enabled;
     }
 
     #[cfg(feature = "mqtt")]
@@ -646,6 +657,7 @@ impl AppConfig {
             "wifi.pass" => self.wifi.password = defaults.wifi.password,
             "wifi.telnet" => self.wifi.telnet = defaults.wifi.telnet,
             "usb.console" => self.console_enabled = defaults.console_enabled,
+            "gps" => self.gps_enabled = defaults.gps_enabled,
             "radio" => self.radio = defaults.radio,
             "radio.rxgain" => self.radio.rx_boost = defaults.radio.rx_boost,
             "radio.fem.rxgain" => self.radio.fem_rx_gain = defaults.radio.fem_rx_gain,
@@ -1197,6 +1209,7 @@ struct StoredAppConfig {
     ntp: String,
     wifi: WifiConfig,
     console_enabled: bool,
+    gps_enabled: bool,
     radio: RadioConfig,
     regions: RegionMap,
     region_capture: bool,
@@ -1248,6 +1261,7 @@ impl StoredAppConfig {
             ntp: String::new(),
             wifi: WifiConfig::default(),
             console_enabled: true,
+            gps_enabled: false,
             radio: RadioConfig {
                 receive_frequency_hz: 0,
                 spreading_factor: SpreadingFactor::Sf5,
@@ -1327,6 +1341,7 @@ impl StoredAppConfig {
             ntp: config.ntp.clone(),
             wifi: config.wifi.clone(),
             console_enabled: config.console_enabled,
+            gps_enabled: config.gps_enabled,
             radio: config.radio,
             regions: config.regions.clone(),
             region_capture: config.region_capture,
@@ -1471,6 +1486,7 @@ fn decode_config_layer(
             "wifi.pass" => config.wifi.password = value,
             "wifi.telnet" => config.wifi.telnet = parse_bool(&value)?,
             "usb.console" => config.console_enabled = parse_bool(&value)?,
+            "gps" => config.gps_enabled = parse_bool(&value)?,
             // The base file contains optional MQTT settings for all builds.
             #[cfg(not(feature = "mqtt"))]
             key if key.starts_with("mqtt.") && source == ConfigSource::Defaults => {}
@@ -1714,6 +1730,9 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
             bool_text(config.console_enabled)
         );
     }
+    if config.gps_enabled != defaults.gps_enabled {
+        let _ = writeln!(&mut out, "gps={}", bool_text(config.gps_enabled));
+    }
 
     if config.radio.receive_frequency_hz != defaults.radio.receive_frequency_hz {
         let _ = writeln!(
@@ -1934,6 +1953,7 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
         "usb.console={}",
         bool_text(config.console_enabled)
     );
+    let _ = writeln!(&mut out, "gps={}", bool_text(config.gps_enabled));
 
     out.push_str("identity.lat=");
     write_optional_coordinate(&mut out, config.latitude_microdegrees);
@@ -3069,6 +3089,15 @@ mod tests {
             app.flood_advert_interval_hours(),
             defaults().flood_advert_interval_hours
         );
+    }
+
+    #[test]
+    fn gps_is_off_until_set_and_survives_saving() {
+        let image = network_defaults("");
+        assert!(!image.gps_enabled);
+        let on = decode_config_text(b"gps=on\n", &image).unwrap();
+        let saved = encode_config_text(&on);
+        assert!(decode_config_text(&saved, &image).unwrap().gps_enabled);
     }
 
     #[test]

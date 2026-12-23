@@ -179,6 +179,7 @@ pub struct AppContext<P, S> {
     battery_level_percent: AtomicU8,
     battery_millivolts: AtomicU16,
     sensor_readings: RefCell<crate::platform::sensors::SensorReadings>,
+    gps: Cell<Option<crate::platform::sensors::GpsStatus>>,
     last_rssi: AtomicI16,
     noise_floor_dbm: Cell<Option<i16>>,
     pub(crate) fem_gain_support: FemGainSupport,
@@ -239,6 +240,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             battery_level_percent: AtomicU8::new(BATTERY_LEVEL_UNKNOWN),
             battery_millivolts: AtomicU16::new(BATTERY_MILLIVOLTS_UNKNOWN),
             sensor_readings: RefCell::new(Default::default()),
+            gps: Cell::new(None),
             last_rssi: AtomicI16::new(0),
             noise_floor_dbm: Cell::new(None),
             fem_gain_support: FemGainSupport::default(),
@@ -290,6 +292,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let previous_password = String::from(config.remote_cli_password());
         let previous_intervals = periodic::intervals(&config);
         let previous_lowvoltage = config.lowvoltage();
+        let previous_gps = config.gps_enabled();
         let previous_room = config.room().clone();
         update(&mut config)?;
         let lowvoltage = config.lowvoltage();
@@ -299,7 +302,9 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         {
             self.lowvoltage_changed.signal(());
         }
-        if periodic::intervals(&config) != previous_intervals {
+        if periodic::intervals(&config) != previous_intervals
+            || config.gps_enabled() != previous_gps
+        {
             self.periodic_changed.signal(());
         }
         if *config.room() != previous_room {

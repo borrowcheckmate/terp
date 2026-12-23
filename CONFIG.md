@@ -69,7 +69,7 @@ reboot
 
 To customise the information that other people can see about the repeater, you can set the name, optional owner information and optional latitude/longitude location. This information is visible to anyone.
 
-You can use a `|` pipe character to add new lines in the owner information. Coordinates use decimal degrees, for example `set lat 51.5074`. For example:
+You can use a `|` pipe character to add new lines in the owner information. Coordinates use decimal degrees, for example `set lat 51.5074`. A GPS doesn't change them. For example:
 
 ```
 set name My Repeater
@@ -173,6 +173,7 @@ Telnet has the same privilege level as the serial console and requires no additi
 | Command | Default | Accepted values | What it does |
 | --- | --- | --- | --- |
 | `set sensor.interval <minutes>` | `10` | Whole minutes, `0` = never | How often it reads its sensors. |
+| `gps on`, `gps off` | off | | Turns a GPS on or off. Only on a RAK4631 with a RAK12500; `gps` shows whether it has a fix. |
 | `set usb.console <state>` | `on` | `on`, `off` | Commands over USB. Applies after a reboot. Before turning it off, make sure you can log in another way: USB is how you recover a forgotten password. |
 
 ### Forwarding limits
@@ -382,3 +383,7 @@ The firmware has some opinionated defaults when compared to the official repeate
   library. Guests see only the battery
   and the chip's temperature, as with the official firmware; admins also see the sensors.
   `set sensor.interval 0` stops all sensor readings.
+* GPS is off, as with the official firmware, because a receiver uses much more power than the rest
+  of a repeater. With `gps on`, a RAK12500 is read with the other sensors, every `sensor.interval`,
+  and admins see its last position in telemetry; guests don't. It never appears in adverts.
+  Terp doesn't drive serial GPS modules.
