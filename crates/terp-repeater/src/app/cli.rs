@@ -1570,6 +1570,13 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .with_config(|config| format!("> {}", on_off_text(config.delivery().resend)))
                 .await
         }
+        "flood.resend" => {
+            context
+                .with_config(|config| {
+                    format!("> {}", on_off_text(config.delivery().resend_floods))
+                })
+                .await
+        }
         "flood.skip" => {
             context
                 .with_config(|config| format!("> {}", on_off_text(config.delivery().skip)))
@@ -2118,7 +2125,7 @@ async fn handle_set_command<P: Platform, S: Storage>(
     }
     if let Some((key, value)) = config
         .split_once(' ')
-        .filter(|(key, _)| matches!(*key, "direct.resend" | "flood.skip"))
+        .filter(|(key, _)| matches!(*key, "direct.resend" | "flood.resend" | "flood.skip"))
     {
         let Some(on) = super::config::parse_on_off(value.trim()) else {
             return String::from("Error, expected on or off");
@@ -2126,10 +2133,10 @@ async fn handle_set_command<P: Platform, S: Storage>(
         return match context
             .update_config(|config| {
                 let delivery = config.delivery_mut();
-                if key == "direct.resend" {
-                    delivery.resend = on;
-                } else {
-                    delivery.skip = on;
+                match key {
+                    "direct.resend" => delivery.resend = on,
+                    "flood.resend" => delivery.resend_floods = on,
+                    _ => delivery.skip = on,
                 }
                 Ok(())
             })

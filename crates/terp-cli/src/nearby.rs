@@ -10,7 +10,7 @@ use crate::companion::{Companion, Contact, REPEATER, Transport};
 
 /// Settings that both firmwares may know. Secrets are left out: they would
 /// end up in a file on this computer.
-pub const SETTINGS: [&str; 51] = [
+pub const SETTINGS: [&str; 52] = [
     "name",
     "radio",
     "tx",
@@ -59,6 +59,7 @@ pub const SETTINGS: [&str; 51] = [
     "room.read.only",
     "advert.limit",
     "direct.resend",
+    "flood.resend",
     "flood.skip",
     "radio.preamble",
     "ntp",

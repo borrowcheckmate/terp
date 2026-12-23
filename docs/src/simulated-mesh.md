@@ -221,6 +221,33 @@ Averages of 10 runs of an hour:
 The official firmware sends such a packet once at each hop, so one weak link loses it. Terp sends it
 again until it hears the next repeater pass it on (`direct.resend`).
 
+A flood gets lost in the same way where only one repeater leads further. Here villages lie in a
+row, with a phone at both ends that send group messages. In the last case someone sends junk from
+the first village:
+
+| Villages | Messages a minute | Junk a minute | Firmware | Repeaters reached | Reached the far phone | Airtime |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 5 | none | Official | 94.9% | 92.0% | 1.77% |
+| | | | Half of each | 95.2% | 93.7% | 1.94% |
+| | | | Terp, `flood.resend off` | 95.1% | 93.1% | 1.78% |
+| | | | Terp | 95.4% | 94.1% | 2.13% |
+| 3 | 5 | none | Official | 84.2% | 72.4% | 1.76% |
+| | | | Half of each | 88.3% | 81.1% | 2.04% |
+| | | | Terp, `flood.resend off` | 86.1% | 76.4% | 1.80% |
+| | | | Terp | 91.5% | 87.5% | 2.38% |
+| 2 | 15 | none | Official | 78.3% | 65.8% | 4.24% |
+| | | | Half of each | 80.5% | 70.5% | 4.92% |
+| | | | Terp, `flood.resend off` | 77.8% | 64.6% | 4.23% |
+| | | | Terp | 81.2% | 72.4% | 5.28% |
+| 1 | 5 | 25 | Official | 79.9% | 75.1% | 8.04% |
+| | | | Half of each | 77.5% | 72.3% | 8.10% |
+| | | | Terp, `flood.resend off` | 78.3% | 72.5% | 8.00% |
+| | | | Terp | 77.4% | 71.8% | 8.12% |
+
+Terp sends a flood once more when a neighbour that needs it for floods isn't heard repeating it
+(`flood.resend`). That pays off over a distance, and does little within one village. Junk that a
+repeater can't tell apart from messages costs Terp 2 to 3 points more than the official firmware there.
+
 In a dense mesh all repeaters repeat every flood, although one or two would do. Here everything
 in the village is half as far apart, and one phone sends group messages:
 
@@ -239,7 +266,7 @@ Terp leaves out its copy when two other repeaters already sent theirs and a lot 
 (`flood.skip`). In the village at its normal distances that changes little, as most repeaters there
 are needed.
 
-`cargo xtask compare-official delivery` measures both tables, in about six minutes.
+`cargo xtask compare-official delivery` measures these tables, in about fifteen minutes.
 
 ## Highest message rate
 

@@ -1,5 +1,5 @@
-//! Sending routed packets again (`direct.resend`) and leaving out floods that the
-//! neighbours already have (`flood.skip`).
+//! Sending routed packets (`direct.resend`) and floods (`flood.resend`) again, and
+//! leaving out floods that the neighbours already have (`flood.skip`).
 use crate::{
     all_linked, group_text, load,
     sim::{Firmware, Mesh},
@@ -103,15 +103,65 @@ fn made_up_routes_get_only_so_many_resends() {
     assert!((60..=60 + 2 * 30).contains(&sent), "{sent}");
 }
 
+/// How often the nodes of a line of three repeated floods. Node 1 can't hear the last one
+/// the first time node 0 sends it.
+fn line_with_a_lost_flood(resend: bool) -> [usize; 3] {
+    let mut mesh = Mesh::new(3, &[(3, 0), (0, 1), (1, 2)], 1);
+    if !resend {
+        assert!(mesh.ask(0, "set flood.resend off").contains("OK"));
+    }
+    for id in 0..3 {
+        mesh.inject(&group_text(id));
+        mesh.run_ms(30_000);
+    }
+    let sent = |mesh: &Mesh| [0, 1, 2].map(|node| count(mesh, node, PayloadKind::GroupText));
+    // Nothing was lost, so nothing is sent again.
+    assert_eq!(sent(&mesh), [3; 3]);
+    mesh.world.links.borrow_mut().remove(&(0, 1));
+    mesh.inject(&group_text(3));
+    while sent(&mesh)[0] == 3 {
+        mesh.run_ms(50);
+    }
+    mesh.run_ms(1_000);
+    mesh.world.links.borrow_mut().insert((0, 1));
+    mesh.run_ms(60_000);
+    sent(&mesh)
+}
+
+#[test]
+fn a_flood_is_sent_again_for_a_neighbour_that_missed_it() {
+    assert_eq!(line_with_a_lost_flood(true), [5, 4, 4]);
+    assert_eq!(line_with_a_lost_flood(false), [4, 3, 3]);
+}
+
+#[test]
+fn a_neighbour_that_stops_repeating_gets_few_floods_again() {
+    let mut mesh = Mesh::new(3, &[(3, 0), (0, 1), (1, 2)], 1);
+    mesh.inject(&group_text(0));
+    mesh.run_ms(30_000);
+    assert!(mesh.ask(1, "set repeat off").contains("OK"));
+    for id in 1..=20 {
+        mesh.inject(&group_text(id));
+        mesh.run_ms(30_000);
+    }
+    let sent = count(&mesh, 0, PayloadKind::GroupText);
+    assert!((22..=30).contains(&sent), "{sent}");
+}
+
 /// Floods 30 messages in 90 seconds, and returns how many each node repeated.
 fn crowd(mesh: &mut Mesh, nodes: usize, from: u8) -> Vec<usize> {
     let before: Vec<_> = (0..nodes)
         .map(|node| count(mesh, node, PayloadKind::GroupText))
         .collect();
     for id in 0..30 {
+        // As a phone does.
+        while let Some(end) = mesh.world.busy_until(nodes) {
+            mesh.run_ms(end + 1 - mesh.world.now.get());
+        }
         mesh.inject(&group_text(from + id));
         mesh.run_ms(3_000);
     }
+    mesh.run_ms(10_000);
     (0..nodes)
         .map(|node| count(mesh, node, PayloadKind::GroupText) - before[node])
         .collect()
@@ -132,13 +182,16 @@ fn a_crowded_mesh_repeats_less_but_never_forgets_who_depends_on_it() {
     let mut mesh = Mesh::new(NODES, &links, 1);
     crowd(&mut mesh, NODES, 0);
     let sent = crowd(&mut mesh, NODES, 50);
-    assert_eq!((sent[0], sent[NODES - 1]), (30, 30), "{sent:?}");
+    // Node 0 may send some again.
+    assert!((30..40).contains(&sent[0]), "{sent:?}");
+    assert_eq!(sent[NODES - 1], 30, "{sent:?}");
     // Of 240.
     assert!(sent[1..NODES - 1].iter().sum::<usize>() < 160, "{sent:?}");
     assert!(!mesh.ask(1, "stats-delivery").contains(r#""skipped":0"#));
 
     for node in 0..NODES {
         assert!(mesh.ask(node, "set flood.skip off").contains("OK"));
+        assert!(mesh.ask(node, "set flood.resend off").contains("OK"));
     }
     assert_eq!(crowd(&mut mesh, NODES, 100), [30; NODES]);
 }
