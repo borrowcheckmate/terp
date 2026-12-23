@@ -236,7 +236,7 @@ but a spammer can send new ones without end, and a repeater can't read them.
 
 | Command | Default | Accepted values | What it does |
 | --- | --- | --- | --- |
-| `filter rate 02 <limit> <seconds>` | `02 auto` | `auto`, or limit `0`–`65535` and seconds `1`–`86400` | Passes on at most `limit` new flooded direct messages in `seconds`, from all senders together, and at most 40% of those from messages that entered the mesh at the same repeater, so that a spammer there leaves room for the others. They come back one by one: with `02 5 60`, 5 at once, then one every 12 seconds. A limit of `0` is no limit. `auto` is 20 a minute, and 5 a minute while the repeater is [busy](#when-the-repeater-is-busy). |
+| `filter rate 02 <limit> <seconds>` | `02 auto` | `auto`, or limit `0`–`65535` and seconds `1`–`86400` | Passes on at most `limit` new flooded direct messages in `seconds`, from all senders together, and at most 40% of those from messages that entered the mesh at the same repeater, so that a spammer there leaves room for the others. While more than 20 new ones a minute come straight from phones, those together get 20% of the limit. They come back one by one: with `02 5 60`, 5 at once, then one every 12 seconds. A limit of `0` is no limit. `auto` is 20 a minute, and 5 a minute while the repeater is [busy](#when-the-repeater-is-busy). |
 
 The command is that of the Dutch MeshCore firmware, which limits any packet type and has a soft
 cutoff as a fourth argument. Here only type `02` is limited, and the cutoff can only be `0`;

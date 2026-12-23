@@ -172,6 +172,12 @@ official firmware, which cost this fork some messages:
   spam, real ones up to 10 a minute all arrive. With Dutch MeshCore's 5% threshold, 10 a minute
   would lose 1.2 points, so the threshold is 8%. At 10 spam a minute the repeaters don't get busy,
   and nothing changes.
+* **More than 20 flooded direct messages a minute straight from phones count as spam.** A repeater
+  then passes on only a fifth of its limit from phones it hears itself. Measured with links that
+  differ in strength: next to 60 spam a minute, 92% instead of 67% of 2 real direct messages a
+  minute arrive, and 91% instead of 71% of 5 group messages. Next to 25 spam a minute it gains
+  2 to 4 points. Up to 20 real ones a minute from one phone lose nothing; at 30 a minute they lose
+  2 points. Real ones that enter at the same repeater as 60 spam a minute lose 3 points more.
 * **`dc.gate` sheds other regions, but is off.** While busy it passes on only floods of the own
   region. Spam in `eu` then costs the `nl` messages almost nothing. But real messages in `eu`
   reach only the repeaters next to the phone (16.7%) as soon as they alone make the repeaters
