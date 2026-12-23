@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serialport::SerialPortType;
 
 use crate::commands::Outcome;
-use crate::install::{open, ports, say, show};
+use crate::install::{Usb, open, ports, say, show};
 use crate::setup::{Answers, Board};
 use crate::{esp, firmware, nearby, package, settings_block, update};
 
@@ -77,52 +77,11 @@ pub fn install(
     port: &str,
     answers: &Answers,
     file: Option<&Path>,
-    mut out: &mut dyn Write,
+    out: &mut dyn Write,
 ) -> Result<Outcome, String> {
-    let board = answers.board;
     let settings = answers.settings()?;
-    let waiting = check_port(port, board)?;
-    let file = match file {
-        Some(file) => file.to_owned(),
-        None => {
-            let mut say = |text: &str| say!(out, "{text}");
-            firmware::newest(
-                board.id,
-                end_for(board),
-                &firmware::folder()?,
-                &firmware::curl,
-                &mut say,
-            )?
-        }
-    };
-    let name = file
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
-    check_file(name, board)?;
-    say!(out, "File:    {}", file.display());
-    let mut bytes = std::fs::read(&file).map_err(|e| format!("Can't read {name}: {e}"))?;
-
-    if let Some(flash_mb) = board.esp_flash_mb {
-        settings_block::fill_merged(&mut bytes, &settings)?;
-        esp::write(port, &bytes, flash_mb, out)?;
-    } else {
-        let mut package = package::read(&bytes)?;
-        settings_block::fill_package(&mut package, &settings)?;
-        let boot = if waiting {
-            port.to_owned()
-        } else {
-            say!(out, "Restarting into update mode.");
-            update::touch(port);
-            update::wait_for_port(ports, Duration::from_secs(15))?
-        };
-        show!(out, "Sending {} bytes: ", package.bin.len());
-        update::send(&boot, &package, &mut out).map_err(|e| {
-            format!("{e} To start update mode by hand, press reset twice, quickly.")
-        })?;
-    }
-    say!(out, "Waiting for the repeater to start.");
-    let has = name_after(port, Duration::from_secs(40))?;
+    put(port, answers.board, file, Some(&settings), out)?;
+    let (_, has) = wait_for(port, Duration::from_secs(40))?;
     let given = answers.name.trim();
     if has == given {
         say!(out, "Terp runs, with the name {given}.");
@@ -136,9 +95,58 @@ pub fn install(
     Ok(Outcome::Refused)
 }
 
-/// The name of the repeater that starts on `port`, or on the only port when
-/// that one is gone.
-fn name_after(port: &str, within: Duration) -> Result<String, String> {
+/// Writes the named file, or the newest, to the board on `port`, with
+/// `settings` filled in if there are any.
+pub(crate) fn put(
+    port: &str,
+    board: &Board,
+    file: Option<&Path>,
+    settings: Option<&str>,
+    mut out: &mut dyn Write,
+) -> Result<(), String> {
+    let waiting = check_port(port, board)?;
+    let file = match file {
+        Some(file) => file.to_owned(),
+        None => {
+            let mut say = |text: &str| say!(out, "{text}");
+            let folder = firmware::folder()?;
+            firmware::newest(board.id, end_for(board), &folder, &firmware::curl, &mut say)?
+        }
+    };
+    let name = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    check_file(name, board)?;
+    say!(out, "File:    {}", file.display());
+    let mut bytes = std::fs::read(&file).map_err(|e| format!("Can't read {name}: {e}"))?;
+
+    if let Some(flash_mb) = board.esp_flash_mb {
+        // Without settings this still checks the image.
+        settings_block::fill_merged(&mut bytes, settings.unwrap_or_default())?;
+        esp::write(port, &bytes, flash_mb, out)?;
+    } else {
+        let mut package = package::read(&bytes)?;
+        settings_block::fill_package(&mut package, settings.unwrap_or_default())?;
+        let boot = if waiting {
+            port.to_owned()
+        } else {
+            say!(out, "Restarting into update mode.");
+            update::touch(port);
+            update::wait_for_port(ports, Duration::from_secs(15))?
+        };
+        show!(out, "Sending {} bytes: ", package.bin.len());
+        update::send(&boot, &package, &mut out).map_err(|e| {
+            format!("{e} To start update mode by hand, press reset twice, quickly.")
+        })?;
+    }
+    say!(out, "Waiting for the repeater to start.");
+    Ok(())
+}
+
+/// The console and name of the repeater that starts on `port`, or on the only
+/// port when that one is gone.
+pub(crate) fn wait_for(port: &str, within: Duration) -> Result<(Usb, String), String> {
     let deadline = Instant::now() + within;
     loop {
         std::thread::sleep(Duration::from_secs(3));
@@ -147,18 +155,17 @@ fn name_after(port: &str, within: Duration) -> Result<String, String> {
             [one] => one,
             _ => port,
         };
-        let name =
-            open(port).and_then(|mut console| console.get("name").map_err(|e| e.to_string()));
-        match name {
-            Ok(Some(name)) => return Ok(name),
-            _ if Instant::now() < deadline => {}
-            _ => {
-                return Err(
-                    "The firmware was written, but the repeater doesn't answer on USB. \
-                    Unplug it, plug it in again and read it."
-                        .into(),
-                );
-            }
+        if let Ok(mut console) = open(port)
+            && let Ok(Some(name)) = console.get("name")
+        {
+            return Ok((console, name));
+        }
+        if Instant::now() >= deadline {
+            return Err(
+                "The firmware was written, but the repeater doesn't answer on USB. \
+                Unplug it, plug it in again and read it."
+                    .into(),
+            );
         }
     }
 }

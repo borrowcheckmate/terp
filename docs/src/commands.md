@@ -36,10 +36,13 @@ terp console               # type commands one by one
 terp firmware              # download the newest firmware for all boards
 terp update                # install the newest on an nRF board, or name a file
 terp update --bluetooth    # the same over Bluetooth
+terp switch rak4631        # from the official firmware to Terp, with a backup
 terp nearby "Tower"                       # read a repeater over the mesh, through a companion
 ```
 
-`update` restarts the board into its update mode, also from the official firmware, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again finishes the job.
+`update` restarts the board into its update mode, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again finishes the job.
+
+`switch` is for a repeater with the official firmware: see [With the desktop app](switch.md#with-the-desktop-app). `update` refuses that one, as it makes no backup.
 
 Without a file, `update` asks the board what it is and takes the newest development build from this website. `terp firmware` downloads that build for every board and shows the folder it is in, with one version of each file. When there is no internet, `update` uses what was downloaded before. It refuses a file for another board.
 
@@ -59,7 +62,7 @@ cargo install --path crates/terp-cli
 
 `terp-desktop` does the same in a window, on macOS, Windows and Linux: read a repeater on a USB cable with its self-test, change the settings that owners change most, download the firmware for all boards, and update an nRF board over USB or Bluetooth, also without internet. It asks before an update, and compares the key and settings afterwards. Reaching a repeater through a companion radio is only in `terp nearby`.
 
-Under "New board" it installs Terp on any board on a USB cable, Heltec boards too, with your name, password, place, power, regions and Wi-Fi filled in. It takes the newest firmware, or the file you name: a `-dfu-ota.zip` for an nRF board, a `-merged.bin` for a Heltec. It refuses a port or flash size of another board. Settings that Terp saved on the board earlier win over the form; the app says so when it finds them. MQTT, Telnet, the room and pasted region commands are only on the [setup page](setup.md). This hasn't been tried on a board yet.
+Under "New board" it installs Terp on any board on a USB cable, Heltec boards too, with your name, password, place, power, regions and Wi-Fi filled in. It takes the newest firmware, or the file you name: a `-dfu-ota.zip` for an nRF board, a `-merged.bin` for a Heltec. It refuses a port or flash size of another board. Settings that Terp saved on the board earlier win over the form; the app says so when it finds them. "Switch from the official firmware" does what `terp switch` does. MQTT, Telnet, the room and pasted region commands are only on the [setup page](setup.md). Neither has been tried on a board yet.
 
 There is no download of it yet either. Start it from a copy of this repository:
 
