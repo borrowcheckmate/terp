@@ -90,7 +90,7 @@ pub enum Level {
 }
 
 /// One line of `selftest`, such as `radio: OK started, 0 failed starts`.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Check {
     pub part: String,
     pub level: Level,

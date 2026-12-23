@@ -3,9 +3,9 @@ name: Command Line
 on:
   push:
     branches: [develop]
-    paths: ["crates/terp-cli/**", ".github/workflows/cli.yml"]
+    paths: ["crates/terp-cli/**", "crates/terp-desktop/**", ".github/workflows/cli.yml"]
   pull_request:
-    paths: ["crates/terp-cli/**", ".github/workflows/cli.yml"]
+    paths: ["crates/terp-cli/**", "crates/terp-desktop/**", ".github/workflows/cli.yml"]
   workflow_dispatch:
 
 permissions:
@@ -44,6 +44,43 @@ jobs:
 
       # Bluetooth on Linux goes through BlueZ over D-Bus.
       - name: Install D-Bus headers
+        run: sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  desktop:
+    name: terp-desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: crates/terp-desktop
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            crates/terp-desktop/target
+          key: cargo-${{ runner.os }}-desktop-${{ hashFiles('crates/terp-desktop/Cargo.lock') }}
+
+      - name: Install D-Bus headers
+        if: runner.os == 'Linux'
         run: sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
       - name: Test
