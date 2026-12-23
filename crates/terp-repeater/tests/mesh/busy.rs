@@ -4,7 +4,7 @@ use crate::{
     group_text, in_region, load,
     sim::{Firmware, Mesh},
 };
-use terp_protocol::PayloadKind;
+use terp_protocol::{HashSize, Packet, Path, PayloadKind, RoutePath};
 use terp_repeater::app::config::AppConfig;
 
 fn sent(mesh: &Mesh, node: usize, kind: PayloadKind) -> usize {
@@ -144,4 +144,22 @@ fn the_preamble_is_short_only_as_set() {
     let mut mesh = Mesh::running(&[Firmware::OursDutch], &[(1, 0)], 1);
     assert!(mesh.ask(0, "set radio.preamble 8").contains("Error"));
     assert!(mesh.ask(0, "get radio.preamble").contains("> official"));
+}
+
+#[test]
+fn a_spammer_elsewhere_leaves_room_for_direct_messages() {
+    let mut mesh = Mesh::running(&[Firmware::OursDutch], &[(0, 1)], 1);
+    assert!(mesh.ask(0, "filter rate 02 5 600").contains("OK"));
+    let mut repeated = |entry: u8, ids: std::ops::Range<u32>| {
+        let before = mesh.sent_by(0).len();
+        for id in ids {
+            let mut packet = Packet::decode(&load::direct_message(b'D', id)).unwrap();
+            packet.path = RoutePath::Normal(Path::new(HashSize::One, vec![entry]).unwrap());
+            mesh.inject(&packet.encode().unwrap());
+            mesh.run_ms(4_000);
+        }
+        mesh.sent_by(0).len() - before
+    };
+    assert_eq!(repeated(0xaa, 0..10), 2);
+    assert_eq!(repeated(0xbb, 10..12), 2);
 }
