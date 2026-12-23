@@ -165,17 +165,26 @@ impl Backup {
         ))
     }
 
-    /// The settings that the repeater answers differently now. One it doesn't
-    /// answer isn't a difference: Terp doesn't have all of them.
+    /// The settings that the repeater answers differently now, with both values
+    /// unless they are secret. One it doesn't answer isn't a difference: Terp
+    /// doesn't have all of them.
     fn differing<P: Read + Write>(
         &self,
         console: &mut Console<P>,
-    ) -> Result<Vec<&'static str>, String> {
+    ) -> Result<Vec<(&'static str, String)>, String> {
         let mut found = Vec::new();
         for (key, before) in &self.values {
             let now = console.get(key).map_err(|e| e.to_string())?;
-            if now.is_some_and(|now| !same(key, before, &now)) {
-                found.push(*key);
+            if let Some(now) = now.filter(|now| !same(key, before, now)) {
+                let secret = ["key", "pass", "secret"].iter().any(|s| key.contains(s));
+                found.push((
+                    *key,
+                    if secret {
+                        (*key).to_owned()
+                    } else {
+                        format!("{key} (was {before}, now {now})")
+                    },
+                ));
             }
         }
         Ok(found)
@@ -204,10 +213,23 @@ fn same(key: &str, a: &str, b: &str) -> bool {
             .map(|n| n.trim().parse::<f64>().ok())
             .collect::<Option<Vec<_>>>()
     };
+    // `on` and `true` are the same, and no path is longer than 63 repeaters.
+    let word = |text: &str| match (key, text) {
+        ("radio.rxgain", "true" | "1") => "on".to_owned(),
+        ("radio.rxgain", "false" | "0") => "off".to_owned(),
+        ("flood.max.unscoped" | "flood.max.advert", "64") => "63".to_owned(),
+        _ => text.to_owned(),
+    };
+    let (a, b) = (&word(a), &word(b));
     match (numbers(a), numbers(b)) {
-        // The official firmware rounds the frequency to kHz.
+        // The official firmware rounds the frequency to kHz, and keeps a
+        // location in 32 bits, which is about a metre off.
         (Some(a), Some(b)) => {
-            let near = if key == "radio" { 0.0011 } else { 0.000_001_1 };
+            let near = match key {
+                "radio" => 0.0011,
+                "lat" | "lon" => 0.000_01,
+                _ => 0.000_001_1,
+            };
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < near)
         }
         _ => a == b,
@@ -274,8 +296,8 @@ pub fn switch(
     report(&backup.differing(&mut console)?, out)
 }
 
-fn report(differing: &[&str], out: &mut dyn Write) -> Result<Outcome, String> {
-    if differing.iter().any(|key| key.ends_with(".key")) {
+fn report(differing: &[(&str, String)], out: &mut dyn Write) -> Result<Outcome, String> {
+    if differing.iter().any(|(key, _)| key.ends_with(".key")) {
         return Err(
             "Terp runs, but with another key, so the mesh sees a new repeater. \
             Put the backup back with the migration page on the website."
@@ -292,7 +314,11 @@ fn report(differing: &[&str], out: &mut dyn Write) -> Result<Outcome, String> {
     say!(
         out,
         "Terp runs, with the same key. These settings are not the same: {}.",
-        differing.join(", ")
+        differing
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     Ok(Outcome::Refused)
 }

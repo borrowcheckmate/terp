@@ -40,7 +40,8 @@ pub fn snapshot<P: std::io::Read + Write>(console: &mut Console<P>) -> Result<Sn
     })
 }
 
-/// What changed in settings that should not have, one line each.
+/// What changed in settings that should not have, one line each. A setting that
+/// only the newer firmware has is no change.
 pub fn differences(before: &Snapshot, after: &Snapshot) -> Vec<String> {
     let mut found = Vec::new();
     if before.public_key != after.public_key {
@@ -55,7 +56,12 @@ pub fn differences(before: &Snapshot, after: &Snapshot) -> Vec<String> {
         }
     }
     for line in &after.settings {
-        if !before.settings.contains(line) {
+        let key = line.split('=').next();
+        let known = before
+            .settings
+            .iter()
+            .any(|old| old.split('=').next() == key);
+        if known && !before.settings.contains(line) {
             found.push(format!("After, not before: {line}"));
         }
     }
@@ -150,5 +156,7 @@ mod tests {
         assert_eq!(found.len(), 3);
         assert!(found[0].starts_with("The public key changed"));
         assert!(found.contains(&"Before, not after: repeat=on".to_owned()));
+        let newer = snap("aa", &["name=A", "repeat=on", "room=off"]);
+        assert!(differences(&before, &newer).is_empty());
     }
 }

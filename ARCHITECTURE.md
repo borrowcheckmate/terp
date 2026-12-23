@@ -138,7 +138,7 @@ In `crates/terp-repeater/tests/mesh/`, `sim.rs` implements `Platform` and `Radio
 | Workflow | Runs on | Does |
 | --- | --- | --- |
 | `unit-tests.yml` | PRs, `develop`, `main` | Tests, also of the settings tool, setup page and the simulated mesh page. A PR that changes only `**.md`, `docs/` or `tools/*.mjs`/`*.html` skips the Rust jobs. A PR that changes `crates/terp-repeater/src/`, `crates/terp-protocol/`, `crates/terp-repeater/tests/mesh/`, `crates/xtask/src/compare.rs` or `Cargo.lock` also compares with the base branch and with the official firmware |
-| `cli.yml` | PRs and `develop` that change `crates/terp-cli/` or `crates/terp-desktop/` | Tests and lints `terp`, and the window on Linux, Windows and macOS. On `develop` also makes its packages, without keeping them |
+| `cli.yml` | PRs and `develop` that change `crates/terp-cli/` or `crates/terp-desktop/` | Tests and lints `terp`, and the window on Linux and Windows; macOS is checked by hand. On `develop` also makes its packages, without keeping them |
 | `check-firmware.yml` | PRs | Compiles every board and checks the firmware size |
 | `compare-official.yml` | Request | Compares with the official firmware on the simulated mesh |
 | `docs.yml` | PRs and `develop` that change `docs/`, `tools/`, `profiles/`, `README.md` or `CONFIG.md`; `development-build.yml` | Builds the website: the documentation in `docs/` with mdBook, the setup page, the migration page and the images of the pre-release `development`, named in `firmware/index.json`. Publishes it on GitHub Pages from `develop` |
