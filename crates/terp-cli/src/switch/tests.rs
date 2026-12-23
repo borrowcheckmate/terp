@@ -84,16 +84,37 @@ fn terp_another_program_or_a_bad_key_has_no_backup() {
 #[test]
 fn only_real_differences_are_named() {
     let backup = read(&mut console(official)).unwrap();
-    assert_eq!(backup.differing(&mut console(official)).unwrap(), [""; 0]);
+    assert!(backup.differing(&mut console(official)).unwrap().is_empty());
     assert_eq!(
         backup.differing(&mut console(terp)).unwrap(),
-        ["advert.interval"]
+        [(
+            "advert.interval",
+            "advert.interval (was 0, now 60)".to_owned()
+        )]
     );
     let mut out = Vec::new();
     assert_eq!(report(&[], &mut out), Ok(Outcome::Done));
-    assert_eq!(report(&["af"], &mut out), Ok(Outcome::Refused));
-    assert!(report(&["public.key"], &mut out).is_err());
-    assert!(String::from_utf8(out).unwrap().contains("not the same: af"));
+    assert_eq!(
+        report(&[("af", "af (was 1, now 2)".into())], &mut out),
+        Ok(Outcome::Refused)
+    );
+    assert!(report(&[("public.key", String::new())], &mut out).is_err());
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .contains("not the same: af (was 1")
+    );
+}
+
+#[test]
+fn values_as_a_real_rak4631_gave_them_are_the_same() {
+    assert!(same("lat", "52.0999984", "52.100000"));
+    assert!(!same("lat", "52.0999984", "52.100100"));
+    assert!(same("radio.rxgain", "on", "true"));
+    assert!(!same("radio.rxgain", "off", "true"));
+    assert!(same("flood.max.unscoped", "64", "63"));
+    assert!(!same("flood.max.unscoped", "8", "63"));
+    assert!(!same("dutycycle", "50.0%", "10"));
 }
 
 #[test]

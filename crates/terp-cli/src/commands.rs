@@ -2,7 +2,7 @@
 
 use std::io::{BufRead, Read, Write};
 
-use crate::console::{Console, Error};
+use crate::console::{Console, Error, takes_port_away};
 use crate::settings::{FIELDS, Level, checks, set_command};
 
 /// What `terp help` prints.
@@ -127,7 +127,13 @@ pub fn run<P: Read + Write>(
             if rest.is_empty() {
                 return Err("Usage: terp run <command>".into());
             }
-            write(out, &console.command(&rest.join(" ")).map_err(fail)?)?;
+            let line = rest.join(" ");
+            let answer = if takes_port_away(&line) {
+                console.last(&line)
+            } else {
+                console.command(&line)
+            };
+            write(out, &answer.map_err(fail)?)?;
             Ok(Outcome::Done)
         }
         "console" => {
@@ -140,6 +146,11 @@ pub fn run<P: Read + Write>(
                 if input.read_line(&mut line).map_err(|e| e.to_string())? == 0
                     || line.trim().is_empty()
                 {
+                    return Ok(Outcome::Done);
+                }
+                if takes_port_away(&line) {
+                    let text = console.last(line.trim()).map_err(fail)?;
+                    write(out, &text)?;
                     return Ok(Outcome::Done);
                 }
                 match console.command(line.trim()) {

@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 const FENCE: &str = "get public.key";
 /// The longest line the official firmware's console takes.
 const MAX_COMMAND: usize = 159;
+/// Terp's own console takes more, for a whole packet in hex.
+const MAX_TEST_RX: usize = 527;
 /// More than any answer; past this the port is talking nonsense.
 const MAX_BUFFER: usize = 1 << 20;
 
@@ -39,9 +41,29 @@ impl std::fmt::Display for Error {
     }
 }
 
+/// Whether the repeater restarts or sleeps after `command`, which takes its
+/// USB port away. Send such a command with [`Console::last`].
+pub fn takes_port_away(command: &str) -> bool {
+    let words: Vec<_> = command.split_ascii_whitespace().collect();
+    matches!(
+        words.as_slice(),
+        // The last two lines are of the official firmware.
+        ["reboot" | "lowvoltage" | "hibernate", ..]
+            | ["ota", "start", ..]
+            | ["erase", "config"]
+            | ["clkreboot" | "poweroff" | "shutdown"]
+            | ["start", "ota"]
+    )
+}
+
 /// Checks a command before it goes out.
 pub fn check(command: &str) -> Result<(), Error> {
-    if command.len() > MAX_COMMAND || command.chars().any(char::is_control) {
+    let most = if command.starts_with("test rx ") {
+        MAX_TEST_RX
+    } else {
+        MAX_COMMAND
+    };
+    if command.len() > most || command.chars().any(char::is_control) {
         return Err(Error::BadCommand);
     }
     Ok(())
@@ -150,14 +172,21 @@ impl<P: Read + Write> Console<P> {
         check(command)?;
         self.drain()?;
         self.send(command)?;
-        std::thread::sleep(Duration::from_millis(1500));
+        // Terp restarts 2 seconds after its answer. A port that vanishes while
+        // open can crash macOS, so this stops well before that.
+        let deadline = Instant::now() + Duration::from_millis(1000);
         let mut received = Vec::new();
         let mut chunk = [0u8; 1024];
-        // The board restarts while this reads; whatever came is the answer.
-        while let Ok(n @ 1..) = self.port.read(&mut chunk) {
-            received.extend_from_slice(&chunk[..n]);
-            if received.len() > MAX_BUFFER {
-                break;
+        while Instant::now() < deadline && received.len() < MAX_BUFFER {
+            match self.port.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => received.extend_from_slice(&chunk[..n]),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) => {}
+                Err(_) => break,
             }
         }
         let text = String::from_utf8_lossy(&received).replace('\r', "");
@@ -324,6 +353,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn commands_that_take_the_port_away_are_known() {
+        for command in ["reboot", "ota start", "ota  start usb", "hibernate 5m"] {
+            assert!(takes_port_away(command), "{command}");
+        }
+        for command in ["ota status", "ota stop", "get name", "erase", ""] {
+            assert!(!takes_port_away(command), "{command}");
+        }
+    }
+
+    #[test]
     fn the_fence_itself_can_be_asked() {
         assert_eq!(
             console(name, false).get("public.key").unwrap().as_deref(),
@@ -369,6 +408,7 @@ pub(crate) mod tests {
         ));
         assert!(matches!(check(&"x".repeat(160)), Err(Error::BadCommand)));
         assert!(check("set name NL-TEST-01").is_ok());
+        assert!(check(&format!("test rx {}", "ff".repeat(255))).is_ok());
     }
 
     #[test]

@@ -100,7 +100,7 @@ To go back to the official firmware later, install it again and give it the back
 
 ## With the desktop app
 
-[`terp-desktop`](commands.md#in-a-window) and `terp switch <board>` do it in one go over USB, without a browser. **This has never been tried on a real board.**
+[`terp-desktop`](commands.md#in-a-window) and `terp switch <board>` do it in one go over USB, without a browser. `terp switch` has been tested on a RAK4631 with official v1.19.0. **It has never been tried on a Heltec board.**
 
 1. They read the key and settings, and save them as `terp-backup-….json` in your own folder. The file holds the private key: keep it, and show it to nobody.
 2. They install Terp, without erasing the flash.

@@ -187,7 +187,7 @@ fn check_after(before: update::Snapshot, out: &mut dyn Write) -> Result<Outcome,
         say!(
             out,
             "The key and all {} settings are as before.",
-            after.settings.len()
+            before.settings.len()
         );
         return Ok(Outcome::Done);
     }
