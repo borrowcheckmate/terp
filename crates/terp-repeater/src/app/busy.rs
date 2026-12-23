@@ -145,6 +145,11 @@ impl Busy {
         self.heard.add(now_ms, airtime_ms);
     }
 
+    /// Share of the last minute with packets from others.
+    pub fn heard_percent(&mut self, now_ms: u64) -> u8 {
+        self.heard.percent(now_ms)
+    }
+
     /// Whether it sent so little that its forwards can take their time.
     pub fn is_quiet(&mut self, now_ms: u64) -> bool {
         self.sent.percent(now_ms) <= QUIET_PERCENT

@@ -191,6 +191,56 @@ official firmware, which cost this fork some messages:
 `cargo xtask compare-official load` prints every rate, with delays, airtime and how the limit is
 calculated. It takes about ten minutes on ten cores.
 
+## Known routes and dense meshes
+
+The tables above count floods. A direct message to a contact with a known route goes from
+repeater to repeater instead, and the confirmation comes back the same way. Here phones at both
+ends of the village, and in two places in between, send each other one about every 10 seconds, once,
+without the phone trying again. For 9 hops two villages lie in a row, with a phone at each end.
+Averages of 10 runs of an hour:
+
+| Route | Floods a minute | Firmware | Delivered | Confirmed | Airtime |
+| --- | --- | --- | --- | --- | --- |
+| 2 hops | 0 | Official | 74.7% | 58.9% | 0.38% |
+| | | Half of each | 80.1% | 64.1% | 0.46% |
+| | | Terp, `direct.resend off` | 76.4% | 61.2% | 0.40% |
+| | | Terp | 86.2% | 74.8% | 0.57% |
+| 2 hops | 25 | Official | 33.8% | 16.6% | 7.89% |
+| | | Half of each | 43.3% | 20.8% | 7.91% |
+| | | Terp, `direct.resend off` | 37.6% | 18.9% | 7.87% |
+| | | Terp | 56.2% | 29.9% | 7.97% |
+| 9 hops | 0 | Official | 34.9% | 15.9% | 0.67% |
+| | | Half of each | 49.8% | 25.3% | 0.91% |
+| | | Terp, `direct.resend off` | 37.8% | 16.9% | 0.70% |
+| | | Terp | 78.5% | 57.3% | 1.46% |
+| 9 hops | 15 | Official | 7.6% | 0.8% | 4.69% |
+| | | Half of each | 18.6% | 4.6% | 4.80% |
+| | | Terp, `direct.resend off` | 7.0% | 0.8% | 4.65% |
+| | | Terp | 55.7% | 32.3% | 5.24% |
+
+The official firmware sends such a packet once at each hop, so one weak link loses it. Terp sends it
+again until it hears the next repeater pass it on (`direct.resend`).
+
+In a dense mesh all repeaters repeat every flood, although one or two would do. Here everything
+in the village is half as far apart, and one phone sends group messages:
+
+| Messages a minute | Junk a minute | Firmware | Delivered | Airtime |
+| --- | --- | --- | --- | --- |
+| 5 | none | Official | 100.0% | 1.90% |
+| | | Terp | 100.0% | 1.91% |
+| 15 | none | Official | 86.7% | 4.93% |
+| | | Terp | 97.1% | 3.64% |
+| 30 | none | Official | 55.6% | 6.33% |
+| | | Terp | 84.4% | 4.90% |
+| 5 | 25 | Official | 42.0% | 6.67% |
+| | | Terp | 71.2% | 4.89% |
+
+Terp leaves out its copy when two other repeaters already sent theirs and a lot is on the air
+(`flood.skip`). In the village at its normal distances that changes little, as most repeaters there
+are needed.
+
+`cargo xtask compare-official delivery` measures both tables, in about six minutes.
+
 ## Highest message rate
 
 How many real messages a minute the village takes before fewer than 90% or 75% of them reach

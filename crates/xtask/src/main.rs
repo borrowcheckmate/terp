@@ -27,7 +27,7 @@ Usage: cargo xtask <command>
                         The two formats on their own, for tests
   compare-mesh [commit] The simulated mesh on another commit (develop) against
                         this one, as a Markdown table
-  compare-official [play|load|capacity|chart]
+  compare-official [play|load|capacity|delivery|chart]
                         Against the official firmware on the simulated mesh
   nl-places             The table of Dutch places of the setup page, from open data
   nl-agreement          The setup page's Dutch regions against the community's list

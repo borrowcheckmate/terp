@@ -1336,6 +1336,7 @@ async fn handle_command<P: Platform, S: Storage>(
                 refused.node_limit, refused.not_newer, refused.new_limit
             )
         }
+        "stats-delivery" => context.delivery.text(),
         "stats-filter" => {
             let refused = context.channel_refused.get();
             format!(
@@ -1564,6 +1565,16 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .await
         }
         "room.status" => context.room.borrow().status(),
+        "direct.resend" => {
+            context
+                .with_config(|config| format!("> {}", on_off_text(config.delivery().resend)))
+                .await
+        }
+        "flood.skip" => {
+            context
+                .with_config(|config| format!("> {}", on_off_text(config.delivery().skip)))
+                .await
+        }
         "dc.gate" => {
             context
                 .with_config(|config| format!("> {}", on_off_text(config.dc_gate().on)))
@@ -2097,6 +2108,29 @@ async fn handle_set_command<P: Platform, S: Storage>(
         return match context
             .update_config(|config| {
                 config.dc_gate_mut().on = on;
+                Ok(())
+            })
+            .await
+        {
+            Ok(()) => String::from("OK"),
+            Err(error) => format!("Error: {}", error),
+        };
+    }
+    if let Some((key, value)) = config
+        .split_once(' ')
+        .filter(|(key, _)| matches!(*key, "direct.resend" | "flood.skip"))
+    {
+        let Some(on) = super::config::parse_on_off(value.trim()) else {
+            return String::from("Error, expected on or off");
+        };
+        return match context
+            .update_config(|config| {
+                let delivery = config.delivery_mut();
+                if key == "direct.resend" {
+                    delivery.resend = on;
+                } else {
+                    delivery.skip = on;
+                }
                 Ok(())
             })
             .await

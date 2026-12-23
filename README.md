@@ -60,6 +60,10 @@ signals weaken with distance, how much they fade and what a short preamble costs
 * **Normal and busy traffic:** about level. At 10 messages a minute both deliver 98%. At
   30 Terp delivers 1 point more from one phone, and as much from several places. At 45 from
   several places it delivers 2 points more. [Issue 47](https://github.com/borrowcheckmate/terp/issues/47) has the details.
+* **Direct messages with a known route:** on the first try, 86% arrive over 2 hops and 79% over 9,
+  with the official firmware 75% and 35%. With half of the repeaters on Terp it is 80% and 50%.
+  See the [tables](docs/src/simulated-mesh.md#known-routes-and-dense-meshes).
+* **A dense mesh:** at 30 messages a minute Terp delivers 84%, the official firmware 56%.
 * **Highest message rate:** level. From one phone, 90% of the messages arrive up to 22 a minute
   with both: 85 and 86% of the theoretical limit of 26 a minute, which is the same for both.
   This was measured before links differed in strength.
@@ -87,6 +91,8 @@ numbers and how to measure them yourself.
 | --- | --- | --- |
 | Packets remembered, against replays | 160 | **1024 to 2048** |
 | Junk on the Public and hashtag channels | Repeated | **Dropped** |
+| A routed packet the next repeater didn't pass on | Lost | **Sent again, up to 3 times** |
+| Floods the neighbours already have | Repeated | **Left out when a lot is on the air** |
 | Flooded direct messages | No limit | **20 a minute, 5 while busy** |
 | Sheds floods of other regions while busy | No | Optional, `dc.gate`, off by default |
 | Fixed wait before forwarding a flood | None | None |
