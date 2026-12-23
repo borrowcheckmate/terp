@@ -136,3 +136,4 @@ In `crates/terp-repeater/tests/mesh/`, `sim.rs` implements `Platform` and `Radio
 | `performance-chart.yml` | `develop` when `crates/terp-repeater/src/`, `crates/terp-protocol/`, `crates/terp-repeater/tests/mesh/`, `crates/xtask/src/compare.rs` or `Cargo.lock` changed; request | Measures against the official firmware and commits `docs/src/performance.svg` and `.md` if they changed, with the runs that the website's viewer plays, `tools/mesh-runs.json` |
 | `build-images.yml` | `develop` (except the chart commit), version tags | Builds firmware images for every board |
 | `development-build.yml` | After `build-images.yml` on `develop` | Puts those images in the pre-release `development`, in place of the previous ones, and starts `docs.yml` |
+| `release.yml` | After `build-images.yml` for a pushed tag `v…` | Makes a draft release of those images and their checksums. The owner publishes it |
