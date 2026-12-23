@@ -19,3 +19,5 @@ btleplug = "0.13"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time"] }
 uuid = "1"
+espflash = { version = "4.7", default-features = false, features = ["serialport"] }
+sha2 = "0.11.3"

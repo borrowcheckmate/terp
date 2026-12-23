@@ -15,11 +15,13 @@ pub type Usb = Console<Box<dyn serialport::SerialPort>>;
 macro_rules! say {
     ($out:expr, $($text:tt)*) => {{ let _ = writeln!($out, $($text)*); }};
 }
+pub(crate) use say;
 
 /// Writes without ending the line, at once.
 macro_rules! show {
     ($out:expr, $($text:tt)*) => {{ let _ = write!($out, $($text)*); let _ = $out.flush(); }};
 }
+pub(crate) use show;
 
 /// Opens a repeater's console.
 pub fn open(port: &str) -> Result<Usb, String> {
