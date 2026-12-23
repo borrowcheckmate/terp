@@ -189,6 +189,7 @@ async fn login<P: Platform, S: Storage>(
             member.route = ReplyRoute::Flood(hash_size);
         }
         member.seen(now_ms);
+        member.unsaved = true;
         let route = member.route.clone();
         room.hold_until_ms = now_ms + LOGIN_HOLD_MS;
         (role, route)
@@ -239,7 +240,9 @@ fn learn_path<P: Platform, S: Storage>(opened: &Opened, context: &AppContext<P, 
         return;
     };
     if let Some(member) = context.room.borrow_mut().members.find(&opened.sender) {
-        member.route = ReplyRoute::Direct(path.path);
+        let route = ReplyRoute::Direct(path.path);
+        member.unsaved |= member.route != route;
+        member.route = route;
         member.last_seen_ms = context.platform.now_millis();
     }
     if path.extra_type == Some(PayloadKind::Ack) {

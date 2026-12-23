@@ -2,14 +2,17 @@
 //! in, post, and get the posts they missed. It answers as the official
 //! `simple_room_server` does, so the MeshCore apps use it as any other room.
 //!
-//! Two things differ: posts are kept over a restart, and sending them waits
-//! for everything the repeater has to send.
+//! Two things differ: posts and members are kept over a restart, and sending
+//! posts waits for everything the repeater has to send.
 mod handler;
 mod members;
 mod posts;
+mod saved;
 mod settings;
 
-use super::{AppContext, crypto, identity::Identity, remote::ReplyRoute};
+use super::{
+    AppContext, RateLimiter, config::AppConfig, crypto, identity::Identity, remote::ReplyRoute,
+};
 use crate::platform::{Platform, Storage};
 use alloc::{format, string::String, vec::Vec};
 use defmt::{info, warn};
@@ -19,10 +22,14 @@ pub(super) use handler::{handle, is_for_room};
 use members::{Member, Members, Pending};
 pub use posts::MAX_POSTS;
 use posts::Posts;
+pub use saved::subject;
 pub use settings::{RoomSettings, set};
 use sha2::{Digest, Sha256};
 use terp_protocol::TextType;
 
+/// Records about members an hour, so that logging in again and again doesn't wear
+/// out the flash.
+const MAX_SAVES_AN_HOUR: u32 = 120;
 const PUSH_INTERVAL_MS: u32 = 1_200;
 /// How long to wait when no post can go out now.
 const IDLE_MS: u32 = 250;
@@ -43,6 +50,9 @@ pub struct Room {
     hold_until_ms: u64,
     posted: u16,
     pushed: u16,
+    /// The record of how far members have read, as it is in flash.
+    progress: Vec<u8>,
+    saves: RateLimiter,
 }
 
 impl Room {
@@ -56,6 +66,8 @@ impl Room {
             hold_until_ms: 0,
             posted: 0,
             pushed: 0,
+            progress: Vec::new(),
+            saves: RateLimiter::new(MAX_SAVES_AN_HOUR, 3_600_000),
         }
     }
 
@@ -69,6 +81,10 @@ impl Room {
         self.members.0.retain(|member| {
             (member.role == terp_protocol::PERM_ACL_ADMIN) != admins || except == Some(&member.key)
         });
+        // Who stays did so with the old password.
+        if let Some(member) = except.and_then(|key| self.members.find(key)) {
+            member.unsaved = true;
+        }
     }
 
     pub fn remove(&mut self, key: &[u8; 32]) {
@@ -95,6 +111,28 @@ impl Room {
         self.members.0.iter().any(|member| {
             !member.is_away() && (member.pending.is_some() || self.posts.waiting_for(member) > 0)
         })
+    }
+
+    /// The next record about the members that flash doesn't have yet.
+    fn next_save(&mut self, config: &AppConfig, now_ms: u64) -> Option<Vec<u8>> {
+        if let Some(index) = self.members.0.iter().position(|member| member.unsaved) {
+            if !self.saves.allow(now_ms) {
+                return None;
+            }
+            let member = &mut self.members.0[index];
+            member.unsaved = false;
+            return saved::encode(member, &self.identity, config);
+        }
+        // After each post would be a lot of writing.
+        if self.members.0.is_empty() || self.has_work() {
+            return None;
+        }
+        let progress = saved::encode_progress(&self.members);
+        if progress == self.progress || !self.saves.allow(now_ms) {
+            return None;
+        }
+        self.progress.clone_from(&progress);
+        Some(progress)
     }
 
     /// The next post for the next member in turn, ready to send.
@@ -230,19 +268,25 @@ pub(crate) async fn run<P: Platform, S: Storage>(context: &AppContext<P, S>) -> 
         let on = context.with_config(|config| config.room().on).await;
         let open = context.room.borrow().open;
         if on != open {
-            let posts = match on {
+            let records = match on {
                 true => context.storage.lock().await.posts().unwrap_or_default(),
                 false => Vec::new(),
             };
+            let config = context.config.lock().await;
             let mut room = context.room.borrow_mut();
             room.open = on;
-            room.posts = Posts::load(&posts);
-            room.members = Members::default();
+            room.posts = Posts::load(&records);
+            room.members = saved::load(&records, &room.identity, &config);
+            room.progress = saved::encode_progress(&room.members);
             info!(
-                "Room: {}, {} posts",
+                "Room: {}, {} posts, {} members",
                 if on { "open" } else { "closed" },
-                room.posts.len()
+                room.posts.len(),
+                room.members.0.len()
             );
+        }
+        if on {
+            save_members(context).await;
         }
         if !on || !context.room.borrow().has_work() {
             context.room_changed.wait().await;
@@ -255,6 +299,22 @@ pub(crate) async fn run<P: Platform, S: Storage>(context: &AppContext<P, S>) -> 
                 select(delay.delay_ms(IDLE_MS), context.room_changed.wait()).await;
             }
             _ => delay.delay_ms(pause_ms).await,
+        }
+    }
+}
+
+/// Writes what changed about the members to flash.
+async fn save_members<P: Platform, S: Storage>(context: &AppContext<P, S>) {
+    loop {
+        let now_ms = context.platform.now_millis();
+        let record = context
+            .with_config(|config| context.room.borrow_mut().next_save(config, now_ms))
+            .await;
+        let Some(record) = record else {
+            return;
+        };
+        if let Err(error) = context.storage.lock().await.append_post(&record) {
+            warn!("Room: member not saved: {}", defmt::Debug2Format(&error));
         }
     }
 }

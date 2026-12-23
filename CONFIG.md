@@ -331,8 +331,10 @@ It works as the official room server does, with the same limits: the last 32 pos
 bytes, and 32 members, of whom it forgets the one it heard longest ago. Someone who was away gets
 the posts they missed after logging in again. These things differ:
 
-* Posts are kept when the repeater restarts, in flash next to the settings. A Heltec T096 has less
-  room there and keeps at least the last 20. `erase config` erases them. Members have to log in again.
+* Posts and members are kept when the repeater restarts, in flash next to the settings. No one has to
+  log in again, and everyone gets the posts they missed. Someone can get a post twice if the
+  repeater restarted while it was sending posts. With long posts and many members it keeps
+  fewer than 32 posts, but at least 20, and 10 on a Heltec T096. `erase config` erases both.
 * The repeater goes first: a post waits until nothing else has to be sent, and the room is on air
   at most a tenth of the time.
 * Someone can post 60 messages at once, and then one a minute.
