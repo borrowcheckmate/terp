@@ -4,7 +4,6 @@ use super::{
     channel_filter::{ChannelFilter, MAX_AGE_MINUTES},
     direct_limit::DirectLimit,
     identity::{self, Identity, PrivateKey},
-    mailbox::Owners,
     official::OfficialFiles,
     regions::{RegionError, RegionMap},
     room::RoomSettings,
@@ -90,7 +89,6 @@ pub struct AppConfig {
     direct_rate: DirectLimit,
     dc_gate: GateSettings,
     room: RoomSettings,
-    mailbox: Owners,
     path_hash_mode: u8,
     tier: u8,
     duty_cycle_percent: u8,
@@ -435,7 +433,6 @@ impl AppConfig {
             direct_rate: stored.direct_rate,
             dc_gate: stored.dc_gate,
             room: stored.room,
-            mailbox: stored.mailbox,
             path_hash_mode: stored.path_hash_mode,
             tier: stored.tier,
             duty_cycle_percent: stored.duty_cycle_percent,
@@ -718,7 +715,6 @@ impl AppConfig {
                 // Valid, as it was stored.
                 let _ = self.room.set(setting, default);
             }
-            "mailbox" => self.mailbox = defaults.mailbox,
             "path.hash.mode" => self.path_hash_mode = defaults.path_hash_mode,
             "tier" => self.tier = defaults.tier,
             _ => return Err(ConfigError::UnknownSetting),
@@ -875,14 +871,6 @@ impl AppConfig {
     }
 
     /// The companions that direct messages are kept for.
-    pub fn mailbox(&self) -> &Owners {
-        &self.mailbox
-    }
-
-    pub fn mailbox_mut(&mut self) -> &mut Owners {
-        &mut self.mailbox
-    }
-
     /// The room server on this board.
     pub fn room(&self) -> &RoomSettings {
         &self.room
@@ -1269,7 +1257,6 @@ struct StoredAppConfig {
     direct_rate: DirectLimit,
     dc_gate: GateSettings,
     room: RoomSettings,
-    mailbox: Owners,
     path_hash_mode: u8,
     duty_cycle_percent: u8,
     #[cfg(feature = "mqtt")]
@@ -1337,7 +1324,6 @@ impl StoredAppConfig {
             direct_rate: DirectLimit::Auto,
             dc_gate: GateSettings::default(),
             room: RoomSettings::default(),
-            mailbox: Owners::default(),
             path_hash_mode: 0,
             duty_cycle_percent: 0,
             #[cfg(feature = "mqtt")]
@@ -1405,7 +1391,6 @@ impl StoredAppConfig {
             direct_rate: config.direct_rate,
             dc_gate: config.dc_gate,
             room: config.room.clone(),
-            mailbox: config.mailbox.clone(),
             path_hash_mode: config.path_hash_mode,
             duty_cycle_percent: config.duty_cycle_percent,
             #[cfg(feature = "mqtt")]
@@ -1632,7 +1617,6 @@ fn decode_config_layer(
             "room" | "room.name" | "room.password" | "room.read.only" => {
                 config.room.set(key, &value)?;
             }
-            "mailbox" => config.mailbox = Owners::parse(&value)?,
             "loop.detect" => {
                 config.loop_detection = LoopDetection::parse(&value)?;
             }
@@ -1959,9 +1943,6 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
         let _ = writeln!(&mut out, "dc.gate.hyst={}", gate.hysteresis);
     }
     config.room.write(Some(&defaults.room), true, &mut out);
-    if config.mailbox != defaults.mailbox {
-        let _ = writeln!(&mut out, "mailbox={}", config.mailbox.text());
-    }
     if config.loop_detection != defaults.loop_detection {
         let _ = writeln!(&mut out, "loop.detect={}", config.loop_detection.as_str());
     }
@@ -2141,7 +2122,6 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     let _ = writeln!(&mut out, "dc.gate.thresh={}", config.dc_gate.threshold);
     let _ = writeln!(&mut out, "dc.gate.hyst={}", config.dc_gate.hysteresis);
     config.room.write(None, redact_secrets, &mut out);
-    let _ = writeln!(&mut out, "mailbox={}", config.mailbox.text());
     let _ = writeln!(&mut out, "loop.detect={}", config.loop_detection.as_str());
     #[cfg(feature = "mqtt")]
     for (index, mqtt) in config.mqtt.iter().enumerate() {
@@ -2238,7 +2218,6 @@ pub enum ConfigError {
     InvalidPassword,
     SamePassword,
     InvalidRoomSetting,
-    InvalidMailbox,
     InvalidAcl,
     InvalidLatitude,
     InvalidLongitude,
@@ -2272,9 +2251,6 @@ impl fmt::Display for ConfigError {
             ConfigError::InvalidRoomSetting => f.write_str(
                 "expected room on|off, room.name, room.password (at most 15 bytes) or room.read.only on|off",
             ),
-            ConfigError::InvalidMailbox => {
-                f.write_str("expected a listed key, or a new one of 64 hex digits, at most 4")
-            }
             ConfigError::InvalidPassword => {
                 f.write_str("password too long (the app sends at most 15 bytes)")
             }
@@ -3538,14 +3514,15 @@ mod tests {
         }
     }
 
-    /// Every repeater had `firmware.ident` once. Its other settings stay.
+    /// Every repeater had `firmware.ident` and `mailbox` once. Its other settings stay.
     #[test]
     fn a_saved_setting_that_is_gone_is_left_out() {
-        let saved = b"version=1\nfirmware.ident=official\nnode.name=Tower\n";
+        let saved = b"version=1\nfirmware.ident=official\nmailbox=00ff\nnode.name=Tower\n";
         let config = decode_config_text(saved, &defaults()).unwrap();
         assert_eq!(config.node_name, "Tower");
         let text = encode_config_text(&config);
-        assert!(!core::str::from_utf8(&text).unwrap().contains("firmware.ident"));
+        let text = core::str::from_utf8(&text).unwrap();
+        assert!(!text.contains("firmware.ident") && !text.contains("mailbox"));
     }
 
     #[test]
