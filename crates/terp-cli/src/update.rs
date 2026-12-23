@@ -29,6 +29,8 @@ pub fn snapshot<P: std::io::Read + Write>(console: &mut Console<P>) -> Result<Sn
         .lines()
         .map(|l| l.trim().trim_start_matches("> ").to_owned())
         .filter(|l| l.contains('='))
+        // Terp had this setting until December 2026, so an update takes it away.
+        .filter(|l| !l.starts_with("firmware.ident="))
         .collect();
     settings.sort();
     Ok(Snapshot {

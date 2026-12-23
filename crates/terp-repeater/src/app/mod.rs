@@ -8,7 +8,6 @@ pub mod config;
 mod crypto;
 mod direct_limit;
 pub mod discovery;
-pub mod ident;
 pub mod identity;
 
 #[cfg(feature = "mqtt")]

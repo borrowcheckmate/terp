@@ -65,7 +65,6 @@ Other modules in `app/`:
 | `busy.rs` | Whether the repeater is busy, for `dc.gate`, `filter rate 02 auto` and `radio.preamble busy` |
 | `ota_page.rs` | Who may use the update page a board serves over Wi-Fi: the `Origin` and `Host` decision, without allocation |
 | `trace.rs`, `usb_test.rs` | `selftest`, in one line over the radio, and `trace` and `test rx`, only on the USB console. `test rx` runs the forwarding rules with `dry` set, which queues nothing and changes no state but the expiry of remote logins |
-| `ident.rs` | The name and version others see: the official firmware's or Terp, as `firmware.ident` sets it |
 | `mqtt.rs`, `mqtt/` | Packet reporting, with the `mqtt` feature |
 
 ### A packet's way through

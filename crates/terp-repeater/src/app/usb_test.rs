@@ -291,13 +291,10 @@ async fn selftest<P: Platform, S: Storage>(context: &AppContext<P, S>) -> Report
         ),
     );
 
-    let version = context
-        .with_config(|config| super::ident::ver(config.official_ident(), true))
-        .await;
     output.line(
         "firmware",
         None,
-        format_args!("{version} on {}", context.platform.model()),
+        format_args!("{} on {}", crate::TERP_VERSION, context.platform.model()),
     );
 
     let queues = [
@@ -405,10 +402,7 @@ mod tests {
                 "storage: WARN none, settings are lost at a restart",
                 "battery: WARN no reading",
                 "uptime: OK 0d 0h 0m 0s",
-                &*format!(
-                    "firmware: OK {} on test",
-                    crate::app::ident::ver(true, true)
-                ),
+                &*format!("firmware: OK {} on test", crate::TERP_VERSION),
                 lines[7],
             ]
         );

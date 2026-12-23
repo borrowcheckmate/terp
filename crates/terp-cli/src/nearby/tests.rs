@@ -239,12 +239,11 @@ fn updates_a_terp_repeater_and_checks_it() {
     assert_eq!(run.prompts.len(), 1, "the password is asked once");
 }
 
-/// Over the mesh `ver` doesn't say Terp then, but the setting does.
+/// As Terp did over the mesh until December 2026.
 #[test]
 fn updates_a_terp_repeater_that_reports_as_official() {
     const HIDDEN: &str = "v1.19.0-a292187 (Build: 03-Dec-2026)";
     let (mut run, mut air) = updating("OTA: rebooting into the bootloader", HIDDEN);
-    air.version = HIDDEN.into();
     run.mesh.borrow_mut()[0]
         .settings
         .insert("firmware.ident".into(), "official".into());
@@ -256,7 +255,11 @@ fn updates_a_terp_repeater_that_reports_as_official() {
             .commands
             .contains(&"ota start".to_owned())
     );
-    assert!(run.output().contains("can't be checked from here"));
+    assert!(run.output().contains("(Terp) -> Terp 0.3.3+f271fdf1"));
+    assert!(
+        run.output()
+            .contains("Same public key and settings as before.")
+    );
 }
 
 #[test]

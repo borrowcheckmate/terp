@@ -87,7 +87,6 @@ pub struct AppConfig {
     direct_rate: DirectLimit,
     dc_gate: GateSettings,
     room: RoomSettings,
-    official_ident: bool,
     path_hash_mode: u8,
     tier: u8,
     duty_cycle_percent: u8,
@@ -427,7 +426,6 @@ impl AppConfig {
             direct_rate: stored.direct_rate,
             dc_gate: stored.dc_gate,
             room: stored.room,
-            official_ident: stored.official_ident,
             path_hash_mode: stored.path_hash_mode,
             tier: stored.tier,
             duty_cycle_percent: stored.duty_cycle_percent,
@@ -694,7 +692,6 @@ impl AppConfig {
                 // Valid, as it was stored.
                 let _ = self.room.set(setting, default);
             }
-            "firmware.ident" => self.official_ident = defaults.official_ident,
             "path.hash.mode" => self.path_hash_mode = defaults.path_hash_mode,
             "tier" => self.tier = defaults.tier,
             _ => return Err(ConfigError::UnknownSetting),
@@ -804,15 +801,6 @@ impl AppConfig {
         }
         self.tier = tier;
         Ok(())
-    }
-
-    /// `firmware.ident`: whether others see the official firmware's name.
-    pub fn official_ident(&self) -> bool {
-        self.official_ident
-    }
-
-    pub fn set_official_ident(&mut self, official: bool) {
-        self.official_ident = official;
     }
 
     pub fn multi_acks(&self) -> bool {
@@ -1227,7 +1215,6 @@ struct StoredAppConfig {
     direct_rate: DirectLimit,
     dc_gate: GateSettings,
     room: RoomSettings,
-    official_ident: bool,
     path_hash_mode: u8,
     duty_cycle_percent: u8,
     #[cfg(feature = "mqtt")]
@@ -1293,7 +1280,6 @@ impl StoredAppConfig {
             direct_rate: DirectLimit::Auto,
             dc_gate: GateSettings::default(),
             room: RoomSettings::default(),
-            official_ident: true,
             path_hash_mode: 0,
             duty_cycle_percent: 0,
             #[cfg(feature = "mqtt")]
@@ -1359,7 +1345,6 @@ impl StoredAppConfig {
             direct_rate: config.direct_rate,
             dc_gate: config.dc_gate,
             room: config.room.clone(),
-            official_ident: config.official_ident,
             path_hash_mode: config.path_hash_mode,
             duty_cycle_percent: config.duty_cycle_percent,
             #[cfg(feature = "mqtt")]
@@ -1582,7 +1567,6 @@ fn decode_config_layer(
             "room" | "room.name" | "room.password" | "room.read.only" => {
                 config.room.set(key, &value)?;
             }
-            "firmware.ident" => config.official_ident = super::ident::parse(&value)?,
             "loop.detect" => {
                 config.loop_detection = LoopDetection::parse(&value)?;
             }
@@ -1903,13 +1887,6 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
         let _ = writeln!(&mut out, "dc.gate.hyst={}", gate.hysteresis);
     }
     config.room.write(Some(&defaults.room), true, &mut out);
-    if config.official_ident != defaults.official_ident {
-        let _ = writeln!(
-            &mut out,
-            "firmware.ident={}",
-            super::ident::text(config.official_ident)
-        );
-    }
     if config.loop_detection != defaults.loop_detection {
         let _ = writeln!(&mut out, "loop.detect={}", config.loop_detection.as_str());
     }
@@ -2087,11 +2064,6 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     let _ = writeln!(&mut out, "dc.gate.thresh={}", config.dc_gate.threshold);
     let _ = writeln!(&mut out, "dc.gate.hyst={}", config.dc_gate.hysteresis);
     config.room.write(None, redact_secrets, &mut out);
-    let _ = writeln!(
-        &mut out,
-        "firmware.ident={}",
-        super::ident::text(config.official_ident)
-    );
     let _ = writeln!(&mut out, "loop.detect={}", config.loop_detection.as_str());
     #[cfg(feature = "mqtt")]
     for (index, mqtt) in config.mqtt.iter().enumerate() {
@@ -3461,23 +3433,14 @@ mod tests {
         }
     }
 
+    /// Every repeater had `firmware.ident` once. Its other settings stay.
     #[test]
-    fn firmware_ident_defaults_persist_and_reset() {
-        let mut config = AppConfig::generated_defaults([7; 32]);
-        assert!(config.official_ident());
-        assert!(defaults().official_ident);
-        config.set_official_ident(false);
-        let encoded = encode_config_text(&StoredAppConfig::from_app_config(&config));
-        assert!(
-            core::str::from_utf8(&encoded)
-                .unwrap()
-                .contains("firmware.ident=terp\n")
-        );
-        let decoded = decode_config_text(&encoded, &defaults()).unwrap();
-        assert!(!AppConfig::from_stored(decoded, "storage").official_ident());
-        config.unset("firmware.ident").unwrap();
-        assert!(config.official_ident());
-        assert!(decode_config_text(b"version=1\nfirmware.ident=MCRS\n", &defaults()).is_none());
+    fn a_saved_setting_that_is_gone_is_left_out() {
+        let saved = b"version=1\nfirmware.ident=official\nnode.name=Tower\n";
+        let config = decode_config_text(saved, &defaults()).unwrap();
+        assert_eq!(config.node_name, "Tower");
+        let text = encode_config_text(&config);
+        assert!(!core::str::from_utf8(&text).unwrap().contains("firmware.ident"));
     }
 
     #[test]
