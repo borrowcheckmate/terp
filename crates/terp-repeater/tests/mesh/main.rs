@@ -7,6 +7,7 @@ mod busy;
 mod compare;
 mod console;
 mod load;
+mod mailbox;
 #[cfg(official)]
 #[path = "official/tests.rs"]
 mod official;
