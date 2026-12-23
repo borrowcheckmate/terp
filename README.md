@@ -97,7 +97,7 @@ numbers and how to measure them yourself.
 | Room server | On a device of its own | **Next to the repeater**, off by default |
 | Telnet and MQTT reports over Wi-Fi | No | **Yes**, on Heltec boards |
 | Boards | **Many** | 7 |
-| Sensors | **Many, and GPS** | Temperature of the chip; on the RAK4631 also the common I²C climate sensors |
+| Sensors | **Many, and GPS** | Temperature of the chip; on the RAK4631 also the I²C sensors of the official firmware, without GPS |
 | In use | **Widely** | Little |
 
 ## Boards
@@ -142,4 +142,5 @@ Codex helped to write some, but not all, of the original code. Thanks to the
 ## Licence
 
 MIT. Copyright © 2026 Neil Alexander, who wrote [MCRS](https://github.com/neilalexander/mcrs), and
-borrowcheckmate, for the changes in Terp.
+borrowcheckmate, for the changes in Terp. The VL53L0X driver holds settings from ST's API, under
+[its licence](crates/terp-i2c-sensors/LICENSE-ST).

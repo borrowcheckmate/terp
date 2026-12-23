@@ -2,7 +2,8 @@
 //!
 //! The sensors are looked for once, at the first sample, in the order of the
 //! official sensor table (`EnvironmentSensorManager.cpp`), and each one found
-//! takes the next telemetry channel from 2. Values are converted as the
+//! takes the next telemetry channel from 2, or more channels where the official
+//! firmware gives it more. Values are converted as the
 //! official firmware's libraries and Cayenne LPP convert them, so apps show the
 //! same numbers. A sensor that is missing or fails is left out; it never stops
 //! the repeater.
@@ -12,23 +13,50 @@ use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 use terp_repeater::platform::sensors::{SensorReadings, SensorValue, Sensors};
 
 mod aht;
+mod bme680;
+mod bmp085;
 mod bosch;
+mod ina;
 mod lps22hb;
+mod mlx90614;
+mod rak12035;
 mod sensirion;
+mod vl53l0x;
 
 /// One of each kind this crate drives.
-const MAX_SENSORS: usize = 6;
+const MAX_SENSORS: usize = 15;
 /// Channel 1 is the node itself.
 const FIRST_CHANNEL: u8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Sensor {
     Aht,
+    Bme680(u8, bme680::Calibration),
     Bme280(u8, bosch::Calibration),
     Bmp280(u8, bosch::Calibration),
     Shtc3,
     Sht4x,
     Lps22hb,
+    Ina3221,
+    Ina219(u8),
+    Ina260,
+    Ina226,
+    Mlx90614,
+    /// With its stop variable.
+    Vl53l0x(u8),
+    Bmp085(bmp085::Calibration),
+    Rak12035,
+}
+
+impl Sensor {
+    /// How many telemetry channels it takes.
+    fn channels(&self) -> u8 {
+        match self {
+            Self::Ina3221 => ina::INA3221_CHANNELS,
+            Self::Mlx90614 => 2,
+            _ => 1,
+        }
+    }
 }
 
 /// The sensors found on one I²C bus.
@@ -51,31 +79,71 @@ impl<I2C: I2c, D: DelayNs> I2cSensors<I2C, D> {
     async fn detect(&mut self) -> [Option<Sensor>; MAX_SENSORS] {
         let (i2c, delay) = (&mut self.i2c, &mut self.delay);
         let mut candidates: [Option<Sensor>; MAX_SENSORS] = [None; MAX_SENSORS];
+        let mut free = candidates.iter_mut();
+        // There is a slot for every kind.
+        let mut add = |sensor| {
+            if let Some(slot) = free.next() {
+                *slot = Some(sensor);
+            }
+        };
         if aht::detect(i2c, delay).await {
-            candidates[0] = Some(Sensor::Aht);
+            add(Sensor::Aht);
+        }
+        for address in bosch::ADDRESSES {
+            if let Some(calibration) = bme680::detect(i2c, delay, address).await {
+                add(Sensor::Bme680(address, calibration));
+                break;
+            }
         }
         for address in bosch::ADDRESSES {
             if let Some(calibration) = bosch::detect(i2c, delay, address, bosch::Chip::Bme280).await
             {
-                candidates[1] = Some(Sensor::Bme280(address, calibration));
+                add(Sensor::Bme280(address, calibration));
                 break;
             }
         }
         for address in bosch::ADDRESSES {
             if let Some(calibration) = bosch::detect(i2c, delay, address, bosch::Chip::Bmp280).await
             {
-                candidates[2] = Some(Sensor::Bmp280(address, calibration));
+                add(Sensor::Bmp280(address, calibration));
                 break;
             }
         }
         if sensirion::detect_shtc3(i2c, delay).await {
-            candidates[3] = Some(Sensor::Shtc3);
+            add(Sensor::Shtc3);
         }
         if sensirion::detect_sht4x(i2c, delay).await {
-            candidates[4] = Some(Sensor::Sht4x);
+            add(Sensor::Sht4x);
         }
         if lps22hb::detect(i2c).await {
-            candidates[5] = Some(Sensor::Lps22hb);
+            add(Sensor::Lps22hb);
+        }
+        if ina::detect_ina3221(i2c, delay).await {
+            add(Sensor::Ina3221);
+        }
+        for address in ina::INA219 {
+            if ina::detect_ina219(i2c, delay, address).await {
+                add(Sensor::Ina219(address));
+                break;
+            }
+        }
+        if ina::detect_ina260(i2c, delay).await {
+            add(Sensor::Ina260);
+        }
+        if ina::detect_ina226(i2c, delay).await {
+            add(Sensor::Ina226);
+        }
+        if mlx90614::detect(i2c).await {
+            add(Sensor::Mlx90614);
+        }
+        if let Some(stop) = vl53l0x::detect(i2c, delay).await {
+            add(Sensor::Vl53l0x(stop));
+        }
+        if let Some(calibration) = bmp085::detect(i2c).await {
+            add(Sensor::Bmp085(calibration));
+        }
+        if rak12035::detect(i2c, delay).await {
+            add(Sensor::Rak12035);
         }
         candidates
     }
@@ -89,12 +157,25 @@ impl<I2C: I2c, D: DelayNs> I2cSensors<I2C, D> {
         let (i2c, delay) = (&mut self.i2c, &mut self.delay);
         match sensor {
             Sensor::Aht => aht::read(i2c, delay, channel, readings).await,
+            Sensor::Bme680(address, calibration) => {
+                bme680::read(i2c, delay, address, &calibration, channel, readings).await
+            }
             Sensor::Bme280(address, calibration) | Sensor::Bmp280(address, calibration) => {
                 bosch::read(i2c, delay, address, &calibration, channel, readings).await
             }
             Sensor::Shtc3 => sensirion::read_shtc3(i2c, delay, channel, readings).await,
             Sensor::Sht4x => sensirion::read_sht4x(i2c, delay, channel, readings).await,
             Sensor::Lps22hb => lps22hb::read(i2c, delay, channel, readings).await,
+            Sensor::Ina3221 => ina::read_ina3221(i2c, channel, readings).await,
+            Sensor::Ina219(address) => ina::read_ina219(i2c, address, channel, readings).await,
+            Sensor::Ina260 => ina::read_ina260(i2c, channel, readings).await,
+            Sensor::Ina226 => ina::read_ina226(i2c, channel, readings).await,
+            Sensor::Mlx90614 => mlx90614::read(i2c, channel, readings).await,
+            Sensor::Vl53l0x(stop) => vl53l0x::read(i2c, delay, stop, channel, readings).await,
+            Sensor::Bmp085(calibration) => {
+                bmp085::read(i2c, delay, &calibration, channel, readings).await
+            }
+            Sensor::Rak12035 => rak12035::read(i2c, delay, channel, readings).await,
         }
     }
 }
@@ -110,9 +191,11 @@ impl<I2C: I2c, D: DelayNs> Sensors for I2cSensors<I2C, D> {
                 found
             }
         };
-        for (channel, sensor) in (FIRST_CHANNEL..).zip(found.into_iter().flatten()) {
+        let mut channel = FIRST_CHANNEL;
+        for sensor in found.into_iter().flatten() {
             // A failed read keeps its channel, as in the official firmware.
             let _ = self.read(sensor, channel, readings).await;
+            channel += sensor.channels();
         }
     }
 }
@@ -134,93 +217,4 @@ fn pressure(hpa: f32) -> SensorValue {
 mod mock;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use mock::{Bus, Commands, Registers};
-
-    extern crate std;
-    use std::vec::Vec;
-
-    fn sample(sensors: &mut I2cSensors<Bus, mock::NoDelay>) -> Vec<(u8, SensorValue)> {
-        let mut readings = SensorReadings::default();
-        embassy_futures::block_on(sensors.sample(&mut readings));
-        readings.iter().map(|r| (r.channel, r.value)).collect()
-    }
-
-    #[test]
-    fn an_empty_bus_reports_nothing_and_is_not_scanned_again() {
-        let bus = Bus::default();
-        let mut sensors = I2cSensors::new(bus.clone(), mock::NoDelay);
-        assert!(sample(&mut sensors).is_empty());
-        let transfers = bus.transfers();
-        assert!(transfers > 0);
-        assert!(sample(&mut sensors).is_empty());
-        assert_eq!(bus.transfers(), transfers);
-    }
-
-    #[test]
-    fn channels_follow_the_official_table_order() {
-        let bus = Bus::default();
-        bus.attach(0x5c, lps22hb::tests::device());
-        bus.attach(0x70, sensirion::tests::shtc3());
-        bus.attach(0x76, bosch::tests::bmp280());
-        let mut sensors = I2cSensors::new(bus, mock::NoDelay);
-        let readings = sample(&mut sensors);
-        let channels: Vec<_> = readings
-            .iter()
-            .map(|(channel, value)| (*channel, value.lpp_type()))
-            .collect();
-        assert_eq!(
-            channels,
-            [
-                (2, 103), // BMP280 temperature
-                (2, 115), // pressure
-                (2, 121), // altitude
-                (3, 103), // SHTC3
-                (3, 104),
-                (4, 103), // LPS22HB
-                (4, 115),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_sensor_that_fails_later_keeps_its_channel_and_others_still_report() {
-        let bus = Bus::default();
-        bus.attach(0x70, sensirion::tests::shtc3());
-        bus.attach(0x5c, lps22hb::tests::device());
-        let mut sensors = I2cSensors::new(bus.clone(), mock::NoDelay);
-        assert_eq!(sample(&mut sensors).len(), 4);
-        bus.detach(0x70);
-        let readings = sample(&mut sensors);
-        assert_eq!(readings.len(), 2);
-        assert!(readings.iter().all(|(channel, _)| *channel == 3));
-    }
-
-    #[test]
-    fn garbage_from_a_device_is_not_taken_for_a_sensor() {
-        let bus = Bus::default();
-        // Something at every address the sensors use, answering only zeros or ones.
-        for address in [0x38, 0x44, 0x5c, 0x70, 0x76, 0x77] {
-            bus.attach(address, Registers::new(&[]));
-        }
-        let mut sensors = I2cSensors::new(bus.clone(), mock::NoDelay);
-        assert!(sample(&mut sensors).is_empty());
-        let bus = Bus::default();
-        for address in [0x38, 0x44, 0x5c, 0x70, 0x76, 0x77] {
-            bus.attach(address, Commands::new(&[], &[0xff; 32]));
-        }
-        let mut sensors = I2cSensors::new(bus, mock::NoDelay);
-        assert!(sample(&mut sensors).is_empty());
-    }
-
-    #[test]
-    fn values_are_truncated_like_cayenne_lpp() {
-        assert_eq!(temperature(23.49), SensorValue::Temperature(234));
-        assert_eq!(temperature(-0.99), SensorValue::Temperature(-9));
-        assert_eq!(humidity(50.4), SensorValue::RelativeHumidity(100));
-        assert_eq!(humidity(-2.0), SensorValue::RelativeHumidity(0));
-        assert_eq!(humidity(103.0), SensorValue::RelativeHumidity(200));
-        assert_eq!(pressure(1013.25), SensorValue::BarometricPressure(10132));
-    }
-}
+mod tests;

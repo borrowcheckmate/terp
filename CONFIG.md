@@ -395,7 +395,10 @@ The firmware has some opinionated defaults when compared to the official repeate
 * Guest telemetry access is always allowed without a password. Everyone likes being able to see
   which repeaters can hear which other repeaters, so that anyone can help to improve coverage
   when needed.
-* A RAK4631 looks for SHTC3 (RAK1901), LPS22HB (RAK1902), SHT4x, AHT10/AHT20, BME280 and BMP280
-  sensors on its I²C bus at the start, as the official firmware does. Guests see only the battery
+* A RAK4631 looks for these sensors on its I²C bus at the start, as the official firmware does:
+  SHTC3 (RAK1901), LPS22HB (RAK1902), BME680 (RAK1906), SHT4x, AHT10/AHT20, BME280, BMP280,
+  BMP085/BMP180, the power monitors INA219, INA226, INA260 and INA3221, MLX90614, VL53L0X and the
+  RAK12035 soil moisture sensor. A BME680 reports no air quality index, which needs Bosch's closed
+  library. Guests see only the battery
   and the chip's temperature, as with the official firmware; admins also see the sensors.
   `set sensor.interval 0` stops all sensor readings.
