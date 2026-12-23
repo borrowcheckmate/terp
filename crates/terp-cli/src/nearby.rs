@@ -128,6 +128,12 @@ pub struct Reading {
 }
 
 impl Reading {
+    /// Whether this is Terp. With `firmware.ident official` it hides its
+    /// version over the mesh, but the official firmware has no such setting.
+    fn is_ours(&self) -> bool {
+        is_ours(self.detail("version")) || self.settings.contains_key("firmware.ident")
+    }
+
     fn detail(&self, key: &str) -> &str {
         self.details
             .iter()
@@ -309,7 +315,7 @@ impl<T: Transport> Session<'_, T> {
                 "The battery is almost empty ({battery} mV). Update when it is above {MIN_BATTERY_MV} mV."
             ));
         }
-        let ours = is_ours(reading.detail("version"));
+        let ours = reading.is_ours();
         // Terp doesn't know its bootloader.
         let loader = if ours {
             String::new()
@@ -377,7 +383,11 @@ fn compare(
     commit: Option<&str>,
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
-    if let Some(commit) = commit.filter(|c| !after.detail("version").contains(c)) {
+    if after.is_ours() && !is_ours(after.detail("version")) {
+        say(
+            "It reports as the official firmware, so its new version can't be checked from here. On a USB cable `ver` shows it.",
+        );
+    } else if let Some(commit) = commit.filter(|c| !after.detail("version").contains(c)) {
         return Err(format!(
             "The repeater runs {}, not the new firmware ({commit}).",
             after.detail("version")
@@ -458,7 +468,7 @@ pub fn run<T: Transport>(
     let (Some(mac), Some((file, bin, dat))) = (mac, &request.firmware) else {
         return Ok(());
     };
-    if !is_ours(before.detail("version")) {
+    if !before.is_ours() {
         air.hand_over(mac.as_deref())?;
     }
     air.install(bin, dat, mac.as_deref(), say)?;

@@ -29,11 +29,14 @@ pub fn board_of(file: &str) -> Option<&'static str> {
 
 /// The commit in the name of a published file, which `ver` also shows.
 pub fn commit_of(file: &str) -> Option<&str> {
-    let at = file.find("-g")?;
-    let hex = file.get(at + 2..at + 10)?;
-    hex.bytes()
-        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        .then_some(hex)
+    file.split('-')
+        .map(|part| part.strip_prefix('g').unwrap_or(part))
+        .find(|part| {
+            part.len() == 8
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        })
 }
 
 /// Whether a repeater that answers `board` with `answer` is `board`.
