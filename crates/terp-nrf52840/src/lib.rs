@@ -12,6 +12,7 @@ use terp_repeater::{
 };
 
 pub mod battery;
+pub mod gps_port;
 pub mod sensors;
 pub mod sleep;
 mod storage;

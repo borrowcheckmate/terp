@@ -184,7 +184,7 @@ Telnet has the same privilege level as the serial console and requires no additi
 | Command | Default | Accepted values | What it does |
 | --- | --- | --- | --- |
 | `set sensor.interval <minutes>` | `10` | Whole minutes, `0` = never | How often it reads its sensors. |
-| `gps on`, `gps off` | off | | Turns a GPS on or off. Only on a RAK4631 with a RAK12500; `gps` shows whether it has a fix. |
+| `gps on`, `gps off` | off | | Turns a GPS on or off. Only on a RAK4631 with a RAK12500 or a serial GPS such as the RAK12501; `gps` shows whether it has a fix. |
 | `set usb.console <state>` | `on` | `on`, `off` | Commands over USB. Applies after a reboot. Before turning it off, make sure you can log in another way: USB is how you recover a forgotten password. |
 
 ### Forwarding limits
@@ -425,6 +425,9 @@ The firmware has some opinionated defaults when compared to the official repeate
   admins and read-only logins also see the sensors.
   `set sensor.interval 0` stops all sensor readings.
 * GPS is off, as with the official firmware, because a receiver uses much more power than the rest
-  of a repeater. With `gps on`, a RAK12500 is read with the other sensors, every `sensor.interval`,
+  of a repeater. With `gps on`, a RAK12500, or a serial GPS such as the RAK12501, is read with the other sensors, every `sensor.interval`,
   and admins and read-only logins see its last position in telemetry; guests don't. It never appears in adverts.
-  Terp doesn't drive serial GPS modules.
+  The RAK12500 is looked for first. A serial GPS has to send NMEA at 9600 baud to the port of slot A,
+  and is looked for in the first seconds after a start. `gps off` stops the satellite receiver of a
+  RAK12500, but not a serial GPS: that goes on using power until you take it out. Neither has been
+  tried on a board yet.

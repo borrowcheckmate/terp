@@ -96,7 +96,7 @@ numbers and how to measure them yourself.
 | Room server | On a device of its own | **Next to the repeater**, off by default |
 | Telnet and MQTT reports over Wi-Fi | No | **Yes**, on Heltec boards |
 | Boards | **Many** | 7 |
-| Sensors | **Many, and GPS** | Temperature of the chip; on the RAK4631 also the I²C sensors of the official firmware and a RAK12500 GPS |
+| Sensors | **Many, and GPS** | Temperature of the chip; on the RAK4631 also the I²C sensors of the official firmware and a RAK12500 or serial GPS |
 | In use | **Widely** | Little |
 
 ## Boards
