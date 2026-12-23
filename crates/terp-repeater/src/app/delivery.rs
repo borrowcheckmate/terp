@@ -1,12 +1,16 @@
-//! Two ways to get more messages across. A routed packet is sent again when the
-//! next repeater isn't heard passing it on. And when a lot is on the air, a flood
-//! that the neighbours already heard from others isn't repeated once more.
+//! Three ways to get more messages across. A routed packet is sent again when the
+//! next repeater isn't heard passing it on, and a flood when a neighbour that needs
+//! us for it isn't. And when a lot is on the air, a flood that the neighbours
+//! already heard from others isn't repeated once more.
+
+mod dependents;
 
 use super::{AppContext, OutboundError, QueuedTransmit, RateLimiter, config, warn};
 use crate::platform::{Platform, Storage};
 use alloc::{format, string::String, vec::Vec};
 use core::cell::{Cell, RefCell};
-use terp_protocol::{Packet, Path, Payload, PayloadKind};
+use dependents::{MAX_NEIGHBOURS, Neighbours, short};
+use terp_protocol::{Packet, Payload, PayloadKind};
 
 /// Times a packet is sent again to the next repeater.
 const RESENDS: u8 = 3;
@@ -16,6 +20,13 @@ const RECEIVER_RESENDS: u8 = 2;
 const UNANSWERED_RESENDS: u8 = 1;
 /// Enough for the next repeater to wait its turn and send, in airtimes of the packet.
 const WAIT_AIRTIMES: u32 = 3;
+/// Times a flood is sent again.
+const FLOOD_RESENDS: u8 = 1;
+/// Enough for the neighbours to repeat a flood, which they do after a random delay.
+const FLOOD_WAIT_AIRTIMES: u32 = 8;
+/// Floods aren't sent again if we sent more than this share of the last minute. In
+/// the simulated mesh more takes airtime from other messages during spam.
+const FLOOD_RESEND_MAX_PERCENT: u8 = 6;
 const RESEND_MAX_QUEUE_AGE_MS: u64 = 10_000;
 /// Anyone can send packets with a next repeater that doesn't exist.
 const RESENDS_PER_MINUTE: u32 = 30;
@@ -24,20 +35,15 @@ const RESENDS_PER_MINUTE: u32 = 30;
 const COPIES: usize = 2;
 /// Share of the last minute with packets on the air from which copies are left out.
 const CROWDED_PERCENT: u8 = 25;
-const MAX_NEIGHBOURS: usize = 32;
-/// A neighbour depends on us if at least this share of its floods, in thousandths,
-/// came to it through us.
-const DEPENDS_PER_MILLE: i32 = 300;
-/// A neighbour not heard for this long no longer counts.
-const NEIGHBOUR_MAX_AGE_MS: u64 = 3_600_000;
 
 /// The first bytes of a repeater's hash, and a zero if the path has only one.
 pub(super) type ShortHash = [u8; 2];
 
-/// `direct.resend` and `flood.skip`.
+/// `direct.resend`, `flood.resend` and `flood.skip`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeliverySettings {
     pub resend: bool,
+    pub resend_floods: bool,
     pub skip: bool,
 }
 
@@ -45,13 +51,10 @@ impl Default for DeliverySettings {
     fn default() -> Self {
         Self {
             resend: true,
+            resend_floods: true,
             skip: true,
         }
     }
-}
-
-fn short(hash: &[u8]) -> ShortHash {
-    [hash[0], hash.get(1).copied().unwrap_or(0)]
 }
 
 /// A packet waiting to be sent again, unless it turns out to have arrived.
@@ -62,6 +65,8 @@ pub(super) struct Resend {
     hops_left: usize,
     /// First byte of the receiver's key, if it's next and should answer.
     receiver: Option<u8>,
+    /// Of a flood, the neighbours not heard repeating it. Empty for a routed packet.
+    missing: Vec<ShortHash>,
     count: u8,
 }
 
@@ -98,16 +103,27 @@ impl Resend {
             signature: packet.dedup_signature().ok()?,
             hops_left,
             receiver: receiver.filter(|_| hops_left == 0),
+            missing: Vec::new(),
             count,
         })
     }
 
     /// Whether hearing `packet` shows that ours arrived.
-    fn arrived(&self, packet: &Packet, signature: [u8; 8], node_hash: &[u8]) -> bool {
+    fn arrived(&mut self, packet: &Packet, signature: [u8; 8], node_hash: &[u8]) -> bool {
         let Some(path) = packet.normal_path() else {
             return false;
         };
         let direct = packet.route_type.is_direct();
+        if !self.missing.is_empty() {
+            if direct || signature != self.signature {
+                return false;
+            }
+            // Those further back have it too.
+            for hash in path.hashes().map(short) {
+                self.missing.retain(|&missing| missing != hash);
+            }
+            return self.missing.is_empty();
+        }
         if self.hops_left > 0 {
             return direct && signature == self.signature && path.hop_count() < self.hops_left;
         }
@@ -128,56 +144,6 @@ impl Resend {
                 | Payload::TextMessage(payload) => payload.source_hash == receiver,
                 _ => false,
             })
-    }
-}
-
-#[derive(Debug)]
-struct Neighbour {
-    hash: ShortHash,
-    /// Of its floods, how many came to it through us, in thousandths.
-    through_us: i32,
-    heard_ms: u64,
-}
-
-/// The repeaters heard, and how much they depend on this one for floods.
-#[derive(Debug, Default)]
-struct Neighbours(Vec<Neighbour>);
-
-impl Neighbours {
-    /// Notes who repeated a flood, and from whom that repeater had it.
-    fn heard(&mut self, path: &Path, node_hash: &[u8], now_ms: u64) {
-        let mut last_first = path.hashes().collect::<Vec<_>>().into_iter().rev();
-        let Some(hash) = last_first.next().map(short) else {
-            return;
-        };
-        let through_us = match last_first.next() {
-            Some(before) if node_hash.starts_with(before) => 1000,
-            _ => 0,
-        };
-        if let Some(known) = self.0.iter_mut().find(|known| known.hash == hash) {
-            known.through_us += (through_us - known.through_us) / 16;
-            known.heard_ms = now_ms;
-            return;
-        }
-        if self.0.len() >= MAX_NEIGHBOURS
-            && let Some(oldest) = (0..self.0.len()).min_by_key(|&index| self.0[index].heard_ms)
-        {
-            self.0.swap_remove(oldest);
-        }
-        self.0.push(Neighbour {
-            hash,
-            through_us,
-            heard_ms: now_ms,
-        });
-    }
-
-    /// Whether every neighbour that depends on us is in `have`.
-    fn covered(&self, have: &[ShortHash], now_ms: u64) -> bool {
-        self.0.iter().all(|neighbour| {
-            neighbour.through_us < DEPENDS_PER_MILLE
-                || now_ms.saturating_sub(neighbour.heard_ms) > NEIGHBOUR_MAX_AGE_MS
-                || have.contains(&neighbour.hash)
-        })
     }
 }
 
@@ -232,7 +198,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             .remove(|queued| {
                 queued
                     .resend
-                    .as_ref()
+                    .as_mut()
                     .is_some_and(|resend| resend.arrived(packet, signature, node_hash))
             })
             .and_then(|queued| queued.resend)
@@ -262,7 +228,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             }
             skips
                 && queued.heard_from.len() >= COPIES
-                && neighbours.covered(&queued.heard_from, now_ms)
+                && neighbours.covered(&queued.heard_from, path.hash_size(), now_ms)
         });
         drop(neighbours);
         if skipped.is_some() {
@@ -272,21 +238,57 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         }
     }
 
+    /// The next time to send a flood, or `None` if all who need it from us have it.
+    fn flood_resend(&self, sent: &QueuedTransmit, packet: &Packet, now_ms: u64) -> Option<Resend> {
+        let path = packet.normal_path()?;
+        let mut neighbours = self.delivery.neighbours.borrow_mut();
+        if let Some(resend) = &sent.resend {
+            neighbours.silent(&resend.missing, path.hash_size());
+        }
+        let count = sent.resend.as_ref().map_or(0, |resend| resend.count) + 1;
+        if count > FLOOD_RESENDS
+            || self.busy.borrow_mut().sent_percent(now_ms) > FLOOD_RESEND_MAX_PERCENT
+        {
+            return None;
+        }
+        let mut have: Vec<_> = path.hashes().map(short).collect();
+        have.extend(&sent.heard_from);
+        let missing = neighbours.waiting_for(&have, path.hash_size(), now_ms);
+        (!missing.is_empty()).then_some(Resend {
+            signature: packet.dedup_signature().ok()?,
+            hops_left: 0,
+            receiver: None,
+            missing,
+            count,
+        })
+    }
+
     /// Plans to send a packet that was just sent again.
     pub(super) fn plan_resend(
         &self,
         sent: &QueuedTransmit,
         packet: &Packet,
         radio: config::RadioConfig,
+        settings: DeliverySettings,
     ) {
         if sent.resend.is_some() {
             self.delivery
                 .count(|counts| counts.resent = counts.resent.saturating_add(1));
         }
         let now_ms = self.platform.now_millis();
-        let quiet = self.busy.borrow_mut().is_quiet(now_ms);
-        let Some(resend) = Resend::after(packet, sent.resend.as_ref(), sent.is_forward, quiet)
-        else {
+        let (resend, wait_airtimes) = if packet.route_type.is_flood() {
+            let resend = settings
+                .resend_floods
+                .then(|| self.flood_resend(sent, packet, now_ms));
+            (resend.flatten(), FLOOD_WAIT_AIRTIMES)
+        } else {
+            let quiet = self.busy.borrow_mut().is_quiet(now_ms);
+            let resend = settings
+                .resend
+                .then(|| Resend::after(packet, sent.resend.as_ref(), sent.is_forward, quiet));
+            (resend.flatten(), WAIT_AIRTIMES)
+        };
+        let Some(resend) = resend else {
             return;
         };
         // New packets need the room more.
@@ -295,7 +297,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             return;
         }
         let airtime_ms = radio.packet_airtime_ms(sent.packet.len());
-        let wait_ms = airtime_ms.saturating_mul(WAIT_AIRTIMES)
+        let wait_ms = airtime_ms.saturating_mul(wait_airtimes)
             + self.platform.random_u32() % (airtime_ms / 2 + 1);
         let eligible_at_ms = now_ms.saturating_add(u64::from(wait_ms));
         if let Err(OutboundError::QueueFull) = self.outbound.try_send(QueuedTransmit {
@@ -319,7 +321,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terp_protocol::{AckPayload, DirectEncryptedPayload, HashSize, RoutePath, RouteType};
+    use terp_protocol::{AckPayload, DirectEncryptedPayload, HashSize, Path, RoutePath, RouteType};
 
     const US: [u8; 4] = [9, 9, 9, 9];
 
@@ -376,8 +378,8 @@ mod tests {
     #[test]
     fn the_next_repeater_passing_it_on_shows_that_it_arrived() {
         let ours = packet(RouteType::Direct, text(1, 2), &[7, 8]);
-        let resend = Resend::after(&ours, None, true, true).unwrap();
-        let arrived = |route, payload, hops: &[u8]| {
+        let mut resend = Resend::after(&ours, None, true, true).unwrap();
+        let mut arrived = |route, payload, hops: &[u8]| {
             let heard = packet(route, payload, hops);
             resend.arrived(&heard, heard.dedup_signature().unwrap(), &US)
         };
@@ -394,8 +396,8 @@ mod tests {
     #[test]
     fn only_an_answer_of_the_receiver_shows_that_it_arrived() {
         let ours = packet(RouteType::Direct, text(1, 2), &[]);
-        let resend = Resend::after(&ours, None, true, true).unwrap();
-        let arrived = |route, payload, hops: &[u8]| {
+        let mut resend = Resend::after(&ours, None, true, true).unwrap();
+        let mut arrived = |route, payload, hops: &[u8]| {
             let heard = packet(route, payload, hops);
             resend.arrived(&heard, heard.dedup_signature().unwrap(), &US)
         };
@@ -409,27 +411,25 @@ mod tests {
     }
 
     #[test]
-    fn knows_which_neighbours_depend_on_it() {
-        let path = |hops: &[u8]| Path::new(HashSize::One, hops.to_vec()).unwrap();
-        let mut neighbours = Neighbours::default();
-        assert!(neighbours.covered(&[], 0));
-        neighbours.heard(&path(&[4, 9, 7]), &US, 0);
-        neighbours.heard(&path(&[4, 8]), &US, 0);
-        neighbours.heard(&path(&[]), &US, 0);
-        assert!(!neighbours.covered(&[[8, 0]], 0));
-        assert!(neighbours.covered(&[[7, 0]], 0));
-        // It has them from others now.
-        for _ in 0..100 {
-            neighbours.heard(&path(&[4, 6, 7]), &US, 0);
-        }
-        assert!(neighbours.covered(&[], 0));
-        // Gone, so nothing to wait for.
-        neighbours.heard(&path(&[9, 5]), &US, 1_000);
-        assert!(!neighbours.covered(&[], NEIGHBOUR_MAX_AGE_MS + 1_000));
-        assert!(neighbours.covered(&[], NEIGHBOUR_MAX_AGE_MS + 1_001));
-        for hash in 0..=255 {
-            neighbours.heard(&path(&[hash]), &US, 2_000);
-        }
-        assert_eq!(neighbours.0.len(), MAX_NEIGHBOURS);
+    fn a_flood_arrived_once_all_who_need_it_repeated_it() {
+        let ours = packet(RouteType::Flood, text(1, 2), &[5, 9]);
+        let signature = ours.dedup_signature().unwrap();
+        let mut resend = Resend {
+            signature,
+            hops_left: 0,
+            receiver: None,
+            missing: alloc::vec![[7, 0], [8, 0]],
+            count: 1,
+        };
+        let mut arrived = |route, payload, hops: &[u8]| {
+            let heard = packet(route, payload, hops);
+            resend.arrived(&heard, heard.dedup_signature().unwrap(), &US)
+        };
+        assert!(!arrived(RouteType::Flood, text(1, 2), &[5, 9, 7]));
+        assert!(!arrived(RouteType::Flood, text(1, 3), &[5, 9, 8]));
+        assert!(!arrived(RouteType::Direct, text(1, 2), &[8]));
+        assert!(!arrived(RouteType::Flood, text(1, 2), &[5, 6]));
+        // From the one after it.
+        assert!(arrived(RouteType::Flood, text(1, 2), &[5, 9, 8, 4]));
     }
 }

@@ -1,11 +1,12 @@
 //! Measures messages that follow a known route through the village, each sent
-//! once, with their confirmation back, and floods where all repeaters are close.
+//! once, with their confirmation back, and floods over a long distance or where all
+//! repeaters are close.
 use super::{Attack, Load, Random, Village, direct_message};
 use crate::{
     sim::{Firmware, Mesh, link},
     viewer::{SPREADERS, VILLAGE},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use terp_protocol::{AckPayload, Packet, Path, Payload, RoutePath, RouteType};
 
 /// The second village lies this far to the right of the first.
@@ -74,6 +75,34 @@ fn find_route(mesh: &mut Mesh, repeaters: usize, from: usize, to: usize, id: u32
         })
 }
 
+/// Starts the first `repeaters` of these radios, which use `firmware` in turn.
+fn start(
+    places: &[(f64, f64)],
+    repeaters: usize,
+    firmware: &[Firmware],
+    commands: &[&str],
+    seed: u32,
+) -> Mesh {
+    let mut snr = Vec::new();
+    for (b, &(bx, by)) in places.iter().enumerate() {
+        for (a, &(ax, ay)) in places[..b].iter().enumerate() {
+            let distance = (ax - bx).hypot(ay - by).max(0.2);
+            if distance < link::EDGE * RANGE {
+                snr.push(((a, b), link::snr_db(distance, RANGE)));
+            }
+        }
+    }
+    let links: Vec<_> = snr.iter().map(|&(link, _)| link).collect();
+    let firmware: Vec<_> = firmware.iter().copied().cycle().take(repeaters).collect();
+    let mut mesh = Mesh::fading(&firmware, &links, &snr, seed);
+    for node in 0..repeaters {
+        for command in commands {
+            assert!(mesh.ask(node, command).contains("OK"));
+        }
+    }
+    mesh
+}
+
 /// `floods` group messages a minute go through the same repeaters. `far` puts two
 /// villages in a row, with a phone at each end. The repeaters use `firmware` in turn.
 fn measure(firmware: &[Firmware], commands: &[&str], floods: u64, far: bool, seed: u32) -> Outcome {
@@ -95,23 +124,7 @@ fn measure(firmware: &[Firmware], commands: &[&str], floods: u64, far: bool, see
     if !far {
         places.extend(SPREADERS);
     }
-    let mut snr = Vec::new();
-    for (b, &(bx, by)) in places.iter().enumerate() {
-        for (a, &(ax, ay)) in places[..b].iter().enumerate() {
-            let distance = (ax - bx).hypot(ay - by).max(0.2);
-            if distance < link::EDGE * RANGE {
-                snr.push(((a, b), link::snr_db(distance, RANGE)));
-            }
-        }
-    }
-    let links: Vec<_> = snr.iter().map(|&(link, _)| link).collect();
-    let firmware: Vec<_> = firmware.iter().copied().cycle().take(repeaters).collect();
-    let mut mesh = Mesh::fading(&firmware, &links, &snr, seed);
-    for node in 0..repeaters {
-        for command in commands {
-            assert!(mesh.ask(node, command).contains("OK"));
-        }
-    }
+    let mut mesh = start(&places, repeaters, firmware, commands, seed);
     let mut random = Random((u64::from(seed) << 9 | 77).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let mut id = 1_000_000;
     let mut routes = BTreeMap::new();
@@ -262,7 +275,143 @@ fn routed_messages() {
     }
 }
 
-/// Prints the second table: the village with everything half as far apart.
+#[derive(Clone, Copy, Debug, Default)]
+struct Spread {
+    /// Percentages: of the repeaters a message reached, and of the messages that
+    /// reached the phone at the other end.
+    repeaters: f64,
+    phone: f64,
+    airtime: f64,
+}
+
+/// `villages` in a row, with a phone at both ends that send `per_minute` group
+/// messages together. Next to them `junk` a minute comes from the first village.
+fn spread(
+    firmware: &[Firmware],
+    commands: &[&str],
+    (villages, per_minute, junk): (usize, u64, u64),
+    seed: u32,
+) -> Spread {
+    let (phone, village) = VILLAGE.split_last().unwrap();
+    let mut places: Vec<_> = (0..villages)
+        .flat_map(|n| {
+            village
+                .iter()
+                .map(move |&(x, y)| (x + n as f64 * NEXT_VILLAGE, y))
+        })
+        .collect();
+    let repeaters = places.len();
+    places.extend([*phone, (villages as f64 * NEXT_VILLAGE, 3.6), (6.3, 3.4)]);
+    let mut mesh = start(&places, repeaters, firmware, commands, seed);
+    let mut random = Random((u64::from(seed) << 9 | 77).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    let mut next = mesh.world.now.get() + 1_000;
+    // The first 20 minutes don't count.
+    let from = next + 20 * 60_000;
+    let stop = from + MINUTES * 60_000;
+    // When each real message was sent, and to which phone.
+    let mut real = Vec::new();
+    let mut spam = 0;
+    while next < stop {
+        mesh.run_ms(next.saturating_sub(mesh.world.now.get()));
+        let is_junk = random.below(per_minute + junk) < junk;
+        let side = random.below(2) as usize;
+        let node = repeaters + if is_junk { 2 } else { side };
+        if let Some(end) = mesh.world.busy_until(node) {
+            next = end + 1 + random.below(200);
+            continue;
+        }
+        let now = mesh.world.now.get();
+        let bytes = if is_junk {
+            spam += 1;
+            super::message(super::SPAM, spam)
+        } else {
+            real.push((now, repeaters + 1 - side));
+            super::message(super::REAL, real.len() as u32 - 1)
+        };
+        mesh.world
+            .transmit(node, &bytes, super::airtime_ms(bytes.len()));
+        next = now + 500 + random.below(2 * 60_000 / (per_minute + junk));
+    }
+    mesh.run_ms(60_000);
+
+    let mut reached = BTreeSet::new();
+    let mut airtime = 0;
+    for (index, packet) in mesh.world.sent.borrow().iter().enumerate() {
+        if packet.start < from {
+            continue;
+        }
+        if packet.from < repeaters {
+            airtime += packet.end - packet.start;
+        }
+        let Some(id) = super::real_id(&packet.bytes) else {
+            continue;
+        };
+        let (sent, phone) = real[id as usize];
+        if sent < from || packet.end > sent + 60_000 {
+            continue;
+        }
+        let nodes = (0..repeaters).chain([phone]);
+        reached.extend(
+            nodes
+                .filter(|&node| mesh.world.received(node, index))
+                .map(|node| (id, node)),
+        );
+    }
+    let messages = real.iter().filter(|(sent, _)| *sent >= from).count();
+    let phones = reached
+        .iter()
+        .filter(|(_, node)| *node >= repeaters)
+        .count();
+    let share = |count: usize, of: usize| 100.0 * count as f64 / of as f64;
+    Spread {
+        repeaters: share(reached.len() - phones, messages * repeaters),
+        phone: share(phones, messages),
+        airtime: 100.0 * airtime as f64 / ((stop + 60_000 - from) * repeaters as u64) as f64,
+    }
+}
+
+/// Prints the second table: floods over one to three villages.
+#[test]
+#[ignore = "takes minutes; run with --release and --nocapture"]
+fn long_floods() {
+    const SEEDS: u32 = 10;
+    println!("| Villages | Messages | Junk | Firmware | Repeaters | Far phone | Airtime |");
+    println!("| --- | --- | --- | --- | --- | --- | --- |");
+    for load in [(1, 5, 0), (3, 5, 0), (2, 15, 0), (1, 5, 25)] {
+        let cases: &[(&str, &[Firmware], &[&str])] = &[
+            #[cfg(official)]
+            ("Official", &[Firmware::OfficialDutch], &[]),
+            #[cfg(official)]
+            (
+                "Half of each",
+                &[Firmware::OfficialDutch, Firmware::OursDutch],
+                &[],
+            ),
+            (
+                "Terp, `flood.resend off`",
+                &[Firmware::OursDutch],
+                &["set flood.resend off"],
+            ),
+            ("Terp", &[Firmware::OursDutch], &[]),
+        ];
+        for &(name, firmware, commands) in cases {
+            let runs: Vec<_> = (1..=SEEDS)
+                .map(|seed| spread(firmware, commands, load, seed))
+                .collect();
+            let mean =
+                |value: fn(&Spread) -> f64| runs.iter().map(value).sum::<f64>() / f64::from(SEEDS);
+            let (villages, messages, junk) = load;
+            println!(
+                "| {villages} | {messages} | {junk} | {name} | {:.1}% | {:.1}% | {:.2}% |",
+                mean(|run| run.repeaters),
+                mean(|run| run.phone),
+                mean(|run| run.airtime),
+            );
+        }
+    }
+}
+
+/// Prints the third table: the village with everything half as far apart.
 #[test]
 #[ignore = "takes minutes; run with --release and --nocapture"]
 fn dense_village() {

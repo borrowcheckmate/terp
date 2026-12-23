@@ -1472,12 +1472,12 @@ async fn transmit_eligible_outbound<P: Platform, S: Storage, R>(
 where
     R: crate::platform::Radio,
 {
-    let (duty_cycle_percent, repeat_enabled, resends) = context
+    let (duty_cycle_percent, repeat_enabled, delivery) = context
         .with_config(|config| {
             (
                 config.duty_cycle_percent(),
                 config.repeat_enabled(),
-                config.delivery().resend,
+                config.delivery(),
             )
         })
         .await;
@@ -1584,9 +1584,7 @@ where
         {
             context.seen_packets.borrow_mut().touch(signature);
         }
-        if resends {
-            context.plan_resend(&queued, &packet, radio_config);
-        }
+        context.plan_resend(&queued, &packet, radio_config, delivery);
     }
 
     #[cfg(feature = "mqtt")]

@@ -702,6 +702,7 @@ impl AppConfig {
             "multi.acks" => self.multi_acks = defaults.multi_acks,
             "advert.limit" => self.advert_limit_drops = defaults.advert_limit_drops,
             "direct.resend" => self.delivery.resend = defaults.delivery.resend,
+            "flood.resend" => self.delivery.resend_floods = defaults.delivery.resend_floods,
             "flood.skip" => self.delivery.skip = defaults.delivery.skip,
             "radio.preamble" => self.tx_preamble = defaults.tx_preamble,
             "filter.malformed" => self.channel_filter.malformed = defaults.channel_filter.malformed,
@@ -885,7 +886,7 @@ impl AppConfig {
         &mut self.room
     }
 
-    /// `direct.resend` and `flood.skip`.
+    /// `direct.resend`, `flood.resend` and `flood.skip`.
     pub fn delivery(&self) -> DeliverySettings {
         self.delivery
     }
@@ -1621,6 +1622,7 @@ fn decode_config_layer(
                 };
             }
             "direct.resend" => config.delivery.resend = parse_on_off(&value)?,
+            "flood.resend" => config.delivery.resend_floods = parse_on_off(&value)?,
             "flood.skip" => config.delivery.skip = parse_on_off(&value)?,
             "advert.limit" => {
                 config.advert_limit_drops = parse_advert_limit(&value)?;
@@ -1954,6 +1956,13 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
     if config.delivery.resend != defaults.delivery.resend {
         let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
     }
+    if config.delivery.resend_floods != defaults.delivery.resend_floods {
+        let _ = writeln!(
+            &mut out,
+            "flood.resend={}",
+            on_off(config.delivery.resend_floods)
+        );
+    }
     if config.delivery.skip != defaults.delivery.skip {
         let _ = writeln!(&mut out, "flood.skip={}", on_off(config.delivery.skip));
     }
@@ -2144,6 +2153,11 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     let _ = writeln!(&mut out, "filter.watch={}", filter.watch_list());
     let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
     let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
+    let _ = writeln!(
+        &mut out,
+        "flood.resend={}",
+        on_off(config.delivery.resend_floods)
+    );
     let _ = writeln!(&mut out, "flood.skip={}", on_off(config.delivery.skip));
     let _ = writeln!(&mut out, "dc.gate={}", on_off(config.dc_gate.on));
     let _ = writeln!(&mut out, "dc.gate.thresh={}", config.dc_gate.threshold);
@@ -3647,6 +3661,7 @@ mod tests {
         };
         *config.delivery_mut() = DeliverySettings {
             resend: !defaults().delivery.resend,
+            resend_floods: !defaults().delivery.resend_floods,
             skip: !defaults().delivery.skip,
         };
         let saved = encode_config_text(&StoredAppConfig::from_app_config(&config));
@@ -3669,6 +3684,7 @@ mod tests {
             "dc.gate.thresh",
             "dc.gate.hyst",
             "direct.resend",
+            "flood.resend",
             "flood.skip",
         ] {
             config.unset(setting).unwrap();
@@ -3687,6 +3703,7 @@ mod tests {
             "filter.rate=05 auto",
             "dc.gate=1",
             "direct.resend=1",
+            "flood.resend=1",
             "flood.skip=yes",
             "dc.gate.thresh=0",
             "dc.gate.thresh=101",

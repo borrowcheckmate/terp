@@ -145,6 +145,11 @@ impl Busy {
         self.heard.add(now_ms, airtime_ms);
     }
 
+    /// Share of the last minute in which the repeater transmitted.
+    pub fn sent_percent(&mut self, now_ms: u64) -> u8 {
+        self.sent.percent(now_ms)
+    }
+
     /// Share of the last minute with packets from others.
     pub fn heard_percent(&mut self, now_ms: u64) -> u8 {
         self.heard.percent(now_ms)

@@ -69,7 +69,7 @@ pub struct World {
     pub now: Cell<u64>,
     deadlines: RefCell<BTreeSet<u64>>,
     /// Pairs of nodes that hear each other.
-    links: RefCell<BTreeSet<(usize, usize)>>,
+    pub links: RefCell<BTreeSet<(usize, usize)>>,
     /// The average SNR of links that can fade. The others always decode.
     snr: RefCell<BTreeMap<(usize, usize), f64>>,
     /// Picks the fading.
