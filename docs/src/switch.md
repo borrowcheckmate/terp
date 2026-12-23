@@ -98,6 +98,16 @@ The page keeps nothing in the browser unless you turn on "Keep the backup in thi
 
 To go back to the official firmware later, install it again and give it the backup with `set prv.key`.
 
+## With the desktop app
+
+[`terp-desktop`](commands.md#in-a-window) and `terp switch <board>` do it in one go over USB, without a browser. **This has never been tried on a real board.**
+
+1. They read the key and settings, and save them as `terp-backup-….json` in your own folder. The file holds the private key: keep it, and show it to nobody.
+2. They install Terp, without erasing the flash.
+3. They compare the key and the settings with the backup, and name what differs. They don't compare regions and admins: check those yourself.
+
+Choose the right board: a WSL3 calls itself a V3 under the official firmware. The migration page can read the backup file, to set what is missing.
+
 ## By hand
 
 While the official firmware is still on it, run these in a serial terminal and keep the answers:

@@ -6,6 +6,8 @@ use std::process::ExitCode;
 use terp_cli::commands::{Outcome, USAGE, run};
 use terp_cli::firmware;
 use terp_cli::install::{self, ports};
+use terp_cli::setup::BOARDS;
+use terp_cli::switch;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,6 +69,9 @@ fn main() -> ExitCode {
             }
         },
     };
+    if args[0] == "switch" {
+        return finish(switch(&port, &args[1..]));
+    }
     if args[0] == "update" {
         return finish(
             file(&args[1..])
@@ -96,6 +101,20 @@ fn file(args: &[String]) -> Result<Option<&Path>, String> {
         [file] => Ok(Some(Path::new(file))),
         _ => Err("Usage: terp update [--bluetooth] [<file>-dfu-ota.zip]".into()),
     }
+}
+
+/// `terp switch <board> [<file>]`: from the official firmware to Terp.
+fn switch(port: &str, args: &[String]) -> Result<Outcome, String> {
+    let ids: Vec<&str> = BOARDS.iter().map(|b| b.id).collect();
+    let usage = format!("Usage: terp switch <{}> [<file>]", ids.join("|"));
+    let (id, rest) = args.split_first().ok_or(&usage)?;
+    let board = BOARDS.iter().find(|b| b.id == id).ok_or(&usage)?;
+    let file = match rest {
+        [] => None,
+        [file] => Some(Path::new(file)),
+        _ => return Err(usage),
+    };
+    switch::switch(port, board, file, &switch::home()?, &mut std::io::stdout())
 }
 
 /// The exit code: 1 when the board was refused or changed, 2 on an error.

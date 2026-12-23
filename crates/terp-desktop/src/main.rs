@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, RichText};
 use terp_cli::commands::Outcome;
 use terp_cli::settings::{Kind, Level};
-use terp_cli::{firmware, install};
+use terp_cli::{firmware, install, switch};
 use work::{Shared, State};
 
 fn main() -> eframe::Result {
@@ -37,6 +37,7 @@ struct App {
     /// The update that waits for a yes: over Bluetooth or not.
     asking: Option<bool>,
     new_board: new_board::Form,
+    switch: new_board::Switch,
 }
 
 impl App {
@@ -53,6 +54,7 @@ impl App {
             file: String::new(),
             asking: None,
             new_board: new_board::Form::default(),
+            switch: new_board::Switch::default(),
         }
     }
 
@@ -138,6 +140,20 @@ impl App {
         );
     }
 
+    fn switch(&self, ctx: &egui::Context) {
+        let (ctx, port) = (ctx.clone(), self.port.clone());
+        let (board, file) = (self.switch.board, self.chosen_file());
+        self.shared.start(
+            "Switching to Terp. Leave the repeater connected and this window open.",
+            move || ctx.request_repaint(),
+            move |shared, log| {
+                shared.lock().repeater = None;
+                let folder = switch::home()?;
+                finish(switch::switch(&port, board, file.as_deref(), &folder, log)?)
+            },
+        );
+    }
+
     /// The chosen firmware file; `None` for the newest.
     fn chosen_file(&self) -> Option<PathBuf> {
         Some(self.file.trim())
@@ -210,6 +226,11 @@ impl App {
                     ui.collapsing("New board", |ui| {
                         if self.new_board.show(ui, &self.port) {
                             self.install(ui.ctx());
+                        }
+                    });
+                    ui.collapsing("Switch from the official firmware", |ui| {
+                        if self.switch.show(ui, &self.port) {
+                            self.switch(ui.ctx());
                         }
                     });
                 });
@@ -389,6 +410,7 @@ mod tests {
             file: String::new(),
             asking: None,
             new_board: new_board::Form::default(),
+            switch: new_board::Switch::default(),
         }
     }
 

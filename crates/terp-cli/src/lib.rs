@@ -16,4 +16,5 @@ pub mod package;
 pub mod settings;
 pub mod settings_block;
 pub mod setup;
+pub mod switch;
 pub mod update;

@@ -67,6 +67,18 @@ fn read_package(
     package::read(&zip)
 }
 
+/// An update of the official firmware would have no backup of the key.
+fn check_ours(version: &str) -> Result<(), String> {
+    if crate::nearby::is_ours(version) {
+        return Ok(());
+    }
+    Err(
+        "This repeater doesn't have Terp yet. Switch it instead (`terp switch`, or in the \
+        window), which makes a backup first."
+            .into(),
+    )
+}
+
 /// Over USB: read, restart into update mode, send, check. Without a file it
 /// takes the newest firmware for the board. Writes what happens to `out`.
 pub fn over_usb(
@@ -75,8 +87,9 @@ pub fn over_usb(
     mut out: &mut dyn Write,
 ) -> Result<Outcome, String> {
     let mut console = open(port)?;
-    let package = read_package(file, Some(&mut console), out)?;
     let before = update::snapshot(&mut console)?;
+    check_ours(&before.version)?;
+    let package = read_package(file, Some(&mut console), out)?;
     // Closed before the restart: a port that vanishes while open can crash macOS.
     drop(console);
     say!(out, "Now:     {}", before.version);
@@ -101,6 +114,7 @@ pub fn over_bluetooth(
     let before = match console {
         Some(mut console) => {
             let before = update::snapshot(&mut console)?;
+            check_ours(&before.version)?;
             say!(out, "Now:     {}", before.version);
             let answer = console.last("ota start").map_err(|e| e.to_string())?;
             say!(

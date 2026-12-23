@@ -22,11 +22,13 @@ Commands:
   firmware              Download the newest firmware for all boards, to update
                         later without internet, and say where it is
   update [<file>]       Install a -dfu-ota.zip on an nRF board, and check that
-                        its key and settings stayed. Works from the official
-                        firmware too. Without a file, the newest one
+                        its key and settings stayed. Without a file, the newest
   update --bluetooth [<file>]
                         The same over Bluetooth. Without a USB cable, name the
                         file and first send `ota start` from the MeshCore app
+  switch <board> [<file>]
+                        From the official firmware to Terp: save a backup with
+                        the key, install Terp, and compare. For Heltec boards too
   nearby <repeater> [--ble [name] | --serial <port> | --tcp <host:port>]
          [--out <folder>] [--firmware <file>-dfu-ota.zip]
                         Log in on a repeater over the mesh through a companion
