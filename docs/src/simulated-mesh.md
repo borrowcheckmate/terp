@@ -18,9 +18,9 @@ First, without regions:
 | Mesh | Firmware | Delivered | Time to cross | Collisions | Airtime |
 | --- | --- | --- | --- | --- | --- |
 | Village, 12 repeaters | Official | 99.8% | 2.3 s | 47.4 | 10.6 s |
-| | This fork, same settings | 99.9% | 2.4 s | 45.5 | 10.6 s |
-| | This fork, own defaults | 99.9% | 2.4 s | 45.6 | 10.6 s |
-| | Half of each | 99.9% | 2.4 s | 46.8 | 10.6 s |
+| | This fork, same settings | 100.0% | 2.5 s | 43.5 | 10.6 s |
+| | This fork, own defaults | 100.0% | 2.5 s | 43.3 | 10.6 s |
+| | Half of each | 99.9% | 2.4 s | 44.7 | 10.6 s |
 | Line, 4 repeaters | Official | 100% | 1.8 s | 0 | 0.9 s |
 | | This fork, same settings | 100% | 1.9 s | 0 | 0.9 s |
 | | This fork, own defaults | 100% | 1.9 s | 0 | 0.9 s |
@@ -40,8 +40,8 @@ messages without a region.
 | Mesh | Firmware | Delivered | Time to cross | Collisions | Airtime |
 | --- | --- | --- | --- | --- | --- |
 | Village, 12 repeaters | Official | 99.7% | 2.4 s | 47.9 | 11.1 s |
-| | This fork | 99.8% | 2.4 s | 44.9 | 11.1 s |
-| | Half of each | 100% | 2.4 s | 46.1 | 11.1 s |
+| | This fork | 100.0% | 2.6 s | 44.1 | 11.1 s |
+| | Half of each | 99.9% | 2.5 s | 44.8 | 11.1 s |
 | Line, 4 repeaters | Official | 100% | 1.9 s | 0 | 0.9 s |
 | | This fork | 100% | 2.0 s | 0 | 0.9 s |
 | | Half of each | 100% | 1.9 s | 0 | 0.9 s |
@@ -50,13 +50,13 @@ No settings can make these equal: how long each waits before repeating, and the 
 check before sending (the official one has it off).
 
 * Both firmwares deliver practically everything, also when they share a mesh.
-* With six repeaters that all hear each other, this fork has more collisions: 11.2 against 5.9,
-  and 11.0 against 5.8 with the Dutch setup. Everything still arrives.
-* In the village there are a few fewer collisions with this fork: 45 against 48, and a message
-  takes as long to cross.
+* With six repeaters that all hear each other, this fork has fewer collisions: 4.1 against 5.9,
+  and 4.0 against 5.8 with the Dutch setup. Everything arrives with both.
+* In the village there are a few fewer collisions with this fork: 44 against 48, and a message
+  takes 0.2 s longer to cross.
 * Both send the same preamble, the signal that announces a packet, so their packets take equally long.
 * Five repeaters that can't hear each other answer a discovery request about equally well
-  with both: 40 to 43% of the replies arrive. With upstream v0.3.2 none did.
+  with both: 41 to 43% of the replies arrive. With upstream v0.3.2 none did.
 
 These runs have no noise or differences in signal strength, and how the official firmware
 notices a busy channel is modelled. Read the numbers as a comparison, not as a prediction for
@@ -120,8 +120,9 @@ The cases of the chart in the README are measured again after every change:
 without a route. "Junk on an unknown channel": the repeaters can't read it, as on a private channel.
 The official numbers are averages of 5 runs, those of Terp of 20.
 
-More cases, updated by hand and measured before links differed in strength, so they can be
-older than the table above:
+More cases, updated by hand. They are older than the table above: measured before links differed
+in strength, and while the simulator let this fork notice a transmission 4 ms later than the
+official firmware, which cost this fork some messages:
 
 | Real a minute | Spam a minute | Official | This fork |
 | --- | --- | --- | --- |
@@ -189,7 +190,7 @@ calculated. It takes about ten minutes on ten cores.
 How many real messages a minute the village takes before fewer than 90% or 75% of them reach
 the repeaters, with both firmwares on the Dutch setup and no spam: SF7 at 62.5 kHz, coding rate
 4/5. The rates were measured from 10 to 60 a minute, every 5, then every rate in between.
-Updated by hand, before links differed in strength.
+Updated by hand, before links differed in strength and before the correction above.
 
 | Messages come from | Firmware | 90% arrives up to | 75% arrives up to | Of the theoretical limit, at 90% |
 | --- | --- | --- | --- | --- |

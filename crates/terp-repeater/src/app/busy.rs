@@ -21,6 +21,10 @@ pub const DEFAULT_THRESHOLD: u8 = 8;
 pub const DEFAULT_HYSTERESIS: u8 = 3;
 pub const MAX_HYSTERESIS: u8 = 50;
 
+/// At most this much sent, in percent, is quiet: about 9 messages a minute in
+/// the simulated mesh. Fixed, as it isn't about protection as the threshold is.
+const QUIET_PERCENT: u8 = 3;
+
 /// Whether a flood is in the repeater's default region. Without one, only
 /// floods without a region are foreign.
 pub fn is_own_region(regions: &RegionMap, packet: &Packet) -> bool {
@@ -141,6 +145,11 @@ impl Busy {
         self.heard.add(now_ms, airtime_ms);
     }
 
+    /// Whether it sent so little that its forwards can take their time.
+    pub fn is_quiet(&mut self, now_ms: u64) -> bool {
+        self.sent.percent(now_ms) <= QUIET_PERCENT
+    }
+
     /// Busy above `threshold` percent, and quiet again below `threshold - hysteresis`.
     pub fn is_busy(&mut self, now_ms: u64, threshold: u8, hysteresis: u8) -> bool {
         let percent = self
@@ -200,6 +209,17 @@ mod tests {
         // A clock that goes back.
         window.add(START, 600);
         assert_eq!(window.percent(START), 1);
+    }
+
+    #[test]
+    fn is_quiet_up_to_three_percent_of_the_last_minute() {
+        let mut busy = Busy::default();
+        assert!(busy.is_quiet(START));
+        busy.sent(START, 1_800);
+        assert!(busy.is_quiet(START));
+        busy.sent(START, 600);
+        assert!(!busy.is_quiet(START));
+        assert!(busy.is_quiet(START + WINDOW_MS));
     }
 
     #[test]

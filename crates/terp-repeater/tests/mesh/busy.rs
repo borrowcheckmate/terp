@@ -1,5 +1,5 @@
-//! What a repeater does when it is busy: `dc.gate`, `filter rate 02 auto` and
-//! `radio.preamble busy`.
+//! What a repeater does when it is busy: `dc.gate`, `filter rate 02 auto`,
+//! `radio.preamble busy` and shorter waits for a clear channel.
 use crate::{
     group_text, in_region, load,
     sim::{Firmware, Mesh},
@@ -144,4 +144,48 @@ fn the_preamble_is_short_only_as_set() {
     let mut mesh = Mesh::running(&[Firmware::OursDutch], &[(1, 0)], 1);
     assert!(mesh.ask(0, "set radio.preamble 8").contains("Error"));
     assert!(mesh.ask(0, "get radio.preamble").contains("> official"));
+}
+
+/// How long after a busy channel a repeater sends a flood that waited for it, in
+/// quarters of that flood's airtime, with `before` other floods just before.
+fn waits_after_a_busy_channel(before: u8) -> Vec<u64> {
+    (0..40)
+        .filter_map(|seed| {
+            let mut mesh = Mesh::new(1, &[(0, 1)], seed);
+            for id in 0..before {
+                mesh.send_text(id);
+                mesh.run_ms(2_000);
+            }
+            let sent_before = mesh.world.sent.borrow().len();
+            mesh.send_text(100);
+            mesh.run_ms(400);
+            // Overlapping, so without gaps, for longer than the random delay lasts.
+            for _ in 0..5 {
+                mesh.send_text(101);
+                mesh.run_ms(380);
+            }
+            let free = mesh.world.now.get() + 20;
+            mesh.run_ms(10_000);
+            let sent = mesh.world.sent.borrow();
+            let own = sent[sent_before..].iter().find(|packet| packet.from == 0);
+            let own = own.expect("it is repeated");
+            // With hardly any delay it sends before the channel gets busy.
+            let wait = own.start.checked_sub(free)?;
+            Some(wait * 4 / (own.end - own.start))
+        })
+        .collect()
+}
+
+#[test]
+fn a_quiet_repeater_spreads_its_forwards_wider_after_a_busy_channel() {
+    let quiet = waits_after_a_busy_channel(0);
+    let busy = waits_after_a_busy_channel(20);
+    assert!(quiet.len() >= 30 && busy.len() >= 30);
+    // Three quarters of the airtime at most, and the channel check.
+    assert!(busy.iter().all(|&wait| wait <= 3), "{busy:?}");
+    assert!(
+        quiet.iter().filter(|&&wait| wait > 3).count() >= 10,
+        "{quiet:?}"
+    );
+    assert!(quiet.iter().all(|&wait| wait <= 9), "{quiet:?}");
 }

@@ -1483,19 +1483,23 @@ where
             return Some(until_ms);
         }
         Ok(ChannelStatus::Busy) if queued.cad_attempts + 1 < CAD_MAX_ATTEMPTS => {
+            let airtime_ms = radio_config.packet_airtime_ms(queued.packet.len());
+            let now_ms = context.platform.now_millis();
+            // Only forwarded floods have hops. One with little time left in the
+            // queue keeps the short wait, so that slow settings don't lose it.
+            let wide = queued.hops > 0
+                && queued.expires_at_ms.saturating_sub(now_ms) > 4 * u64::from(airtime_ms)
+                && context.busy.borrow_mut().is_quiet(now_ms);
             let delay_ms = cad_busy_backoff_ms(
-                radio_config.packet_airtime_ms(queued.packet.len()),
+                airtime_ms,
                 radio_config.symbol_time_ms(),
                 context.platform.random_u32(),
+                wide,
             );
             queued.cad_attempts += 1;
-            context.outbound.defer_current(
-                queued,
-                context
-                    .platform
-                    .now_millis()
-                    .saturating_add(u64::from(delay_ms)),
-            );
+            context
+                .outbound
+                .defer_current(queued, now_ms.saturating_add(u64::from(delay_ms)));
             // The radio loop restarts RX and waits on both IRQs and the deadline.
             return None;
         }
@@ -2164,11 +2168,17 @@ fn forwarding_jitter_seed(signature: [u8; 8], node_hash: &[u8]) -> u32 {
     seed
 }
 
-fn cad_busy_backoff_ms(airtime_ms: u32, symbol_time_ms: u32, random: u32) -> u32 {
+// `wide` keeps apart the repeaters that wait for the same transmission but don't
+// hear each other. In busy traffic waiting that long costs more than it saves.
+fn cad_busy_backoff_ms(airtime_ms: u32, symbol_time_ms: u32, random: u32, wide: bool) -> u32 {
     let minimum_ms =
         CAD_BUSY_BACKOFF_BASE_MS.max(symbol_time_ms.saturating_mul(CAD_BUSY_BACKOFF_SYMBOLS));
     let lower_ms = minimum_ms.max(airtime_ms / 4);
-    let window_ms = minimum_ms.max(airtime_ms / 2);
+    let window_ms = minimum_ms.max(if wide {
+        airtime_ms.saturating_mul(2)
+    } else {
+        airtime_ms / 2
+    });
     let jitter_ms = ((u64::from(random) * (u64::from(window_ms) + 1)) >> 32) as u32;
     lower_ms.saturating_add(jitter_ms)
 }
@@ -2523,17 +2533,20 @@ mod tests {
             let minimum = CAD_BUSY_BACKOFF_BASE_MS.max(5 * CAD_BUSY_BACKOFF_SYMBOLS);
             let lower = minimum.max(airtime / 4);
             let window = minimum.max(airtime / 2);
-            assert_eq!(cad_busy_backoff_ms(airtime, 5, 0), lower);
+            assert_eq!(cad_busy_backoff_ms(airtime, 5, 0, false), lower);
             assert_eq!(
-                cad_busy_backoff_ms(airtime, 5, u32::MAX),
+                cad_busy_backoff_ms(airtime, 5, u32::MAX, false),
                 lower.saturating_add(window)
             );
-            let midpoint = cad_busy_backoff_ms(airtime, 5, u32::MAX / 2);
+            let midpoint = cad_busy_backoff_ms(airtime, 5, u32::MAX / 2, false);
             assert!(midpoint > lower, "randomness must span the whole window");
             assert!(midpoint < lower.saturating_add(window));
         }
-        assert_eq!(cad_busy_backoff_ms(0, 5, 0), 20);
-        assert_eq!(cad_busy_backoff_ms(0, 5, u32::MAX), 40);
+        assert_eq!(cad_busy_backoff_ms(400, 5, 0, true), 100);
+        assert_eq!(cad_busy_backoff_ms(400, 5, u32::MAX, true), 900);
+        let _ = cad_busy_backoff_ms(u32::MAX, 5, u32::MAX, true);
+        assert_eq!(cad_busy_backoff_ms(0, 5, 0, false), 20);
+        assert_eq!(cad_busy_backoff_ms(0, 5, u32::MAX, false), 40);
     }
 
     #[test]
