@@ -21,10 +21,10 @@ export const BOARDS = {
   'heltec-wsl3': { name: 'Heltec WSL3', model: 'Heltec Wireless Stick Lite V3', picture: 'heltec_wsl3', flashMB: 8 },
 };
 
-// `models` share one file. `solar`: made to run on a battery and a panel.
+// `solar`: made to run on a battery and a panel.
 export const NRF_BOARDS = {
   rak4631: { name: 'RAK4631', model: 'RAK4631', picture: 'rak_4631' },
-  'solar-p1': { name: 'Solar P1 or P1 Pro', model: 'SenseCAP Solar Node P1', models: ['Solar P1', 'Solar P1 Pro'], picture: 'sensecap_solar', solar: true },
+  'solar-p1': { name: 'Solar P1 or P1 Pro', model: 'SenseCAP Solar Node P1', picture: 'sensecap_solar', solar: true },
   'xiao-nrf52840': { name: 'XIAO nRF52840', model: 'XIAO nRF52840', picture: 'xiao_nrf52' },
   'heltec-t096': { name: 'Heltec T096', model: 'Heltec T096', picture: 'heltec_t096', amplifierDb: 13 },
 };

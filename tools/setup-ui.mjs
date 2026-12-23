@@ -62,12 +62,9 @@ function picture(name, className) {
 }
 
 function listDevices() {
-  const choices = Object.entries(setup.DEVICES).flatMap(([id, board]) =>
-    (board.models ?? [board.name]).map((name) => [id, name, board.picture]),
-  );
-  choices.sort(([, a], [, b]) => a.localeCompare(b));
+  const choices = Object.entries(setup.DEVICES).sort(([, a], [, b]) => a.name.localeCompare(b.name));
   $('devices').replaceChildren(
-    ...choices.map(([id, name, drawing], index) => {
+    ...choices.map(([id, { name, picture: drawing }], index) => {
       const label = Object.assign(document.createElement('label'), { className: 'choice' });
       const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'device', value: id });
       // Where an error puts the focus.
