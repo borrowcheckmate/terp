@@ -38,7 +38,6 @@ docs/                the documentation website
 | Local console | `cli.rs` |
 | Scheduled adverts and sensor readings | `periodic.rs` |
 | Send posts to the room's members | `room.rs` |
-| Send kept messages to a companion that is back | `mailbox.rs` |
 | Screen and button | `ui.rs` |
 | Battery and low-voltage sleep | `battery.rs` |
 
@@ -64,7 +63,6 @@ Other modules in `app/`:
 | `direct_limit.rs` | How many flooded direct messages are repeated |
 | `regions.rs` | Regions and their flood rules |
 | `room.rs`, `room/` | The room server: `handler.rs` answers packets, `members.rs` has who is logged in, `posts.rs` the last 32 posts |
-| `mailbox.rs` | Direct messages kept, still encrypted, for the companions in `mailbox`, until a new zero-hop advert shows that one is back. A message is dropped when a returned path or an ACK shows that the companion got it. An ACK names no message, so it only counts within 10 seconds, for the last one waiting |
 | `radio_recovery.rs` | A failed radio start is retried after 1, 2, 4 … seconds, then once a minute; three receive errors in a row reset the chip. After ten failed starts or thirty errors in a row the radio stops reporting progress, so the watchdog reboots the board |
 | `busy.rs` | Whether the repeater is busy, for `dc.gate`, `filter rate 02 auto` and `radio.preamble busy`, or quiet, for the wait on a busy channel |
 | `ota_page.rs` | Who may use the update page a board serves over Wi-Fi: the `Origin` and `Host` decision, without allocation |

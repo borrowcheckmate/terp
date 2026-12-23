@@ -328,35 +328,6 @@ Low-voltage protection can help solar-powered repeaters avoid brownouts by putti
 | `set lowvoltage.wake <volts>` | `3.3` | Positive voltage, at most one decimal place; higher than `lowvoltage.sleep` | Battery voltage at or above which the board wakes. |
 | `set lowvoltage.interval <seconds>` | `300` | Integer `60`–`3600` | Interval between battery voltage checks while sleeping. |
 
-## Mailbox
-
-A repeater can keep direct messages for your companion radio while that is switched off or out of
-reach, and send them when it is back. When only your phone is away you don't need this: the
-companion keeps messages for it by itself.
-
-```
-mailbox add <public key of the companion>
-```
-
-This is off until you add a companion; at most 4 can be added. Once your radio is back, send a
-zero-hop advert from the app. The repeater then sends what it kept, one message at a time, and only
-when it has nothing else to send. It has to hear the advert itself, not through another repeater.
-
-`mailbox` shows how many messages it keeps and has delivered. `mailbox list` shows the first 16
-digits of each companion's key, and `mailbox remove <those digits>` removes one with its messages.
-
-Good to know:
-
-* The messages stay encrypted. The repeater can't read them.
-* Only messages that this repeater hears on their way are kept.
-* It keeps the last 32 messages for all companions together, for at most 3 days, and in memory: a
-  restart erases them.
-* The app of the sender can have marked a message as failed by then, though it still arrives.
-* A message can show up twice. The repeater recognises most messages that the app sent again, but
-  not those of up to about 11 characters.
-* An address on the air is only one byte, so it also keeps some messages for others. They can't be
-  read either, and are sent at most three times.
-
 ## MQTT
 
 MQTT publishes received and transmitted packet information to a server over Wi-Fi. All Heltec v3/v4/WSL3 firmware images include MQTT support.
