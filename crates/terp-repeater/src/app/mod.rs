@@ -13,6 +13,7 @@ pub mod identity;
 #[cfg(feature = "mqtt")]
 pub mod mqtt;
 
+pub mod mailbox;
 mod neighbours;
 pub mod official;
 pub mod ota_page;
@@ -156,6 +157,8 @@ pub struct AppContext<P, S> {
     lowvoltage_changed: Signal<CriticalSectionRawMutex, ()>,
     pub(crate) room: RefCell<room::Room>,
     room_changed: Signal<CriticalSectionRawMutex, ()>,
+    pub(crate) mailbox: RefCell<mailbox::Mailbox>,
+    mailbox_changed: Signal<CriticalSectionRawMutex, ()>,
     seen_packets: RefCell<SeenPacketCache>,
     pending_forwards: RefCell<Vec<[u8; 8]>>,
     pending_discover: RefCell<Option<PendingDiscover>>,
@@ -194,6 +197,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let started_at_ms = platform.now_millis();
         let memory = platform.memory_profile();
         let room = room::Room::new(config.identity());
+        let mailbox = mailbox::Mailbox::new(config.mailbox());
 
         Self {
             platform,
@@ -214,6 +218,8 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             lowvoltage_changed: Signal::new(),
             room: RefCell::new(room),
             room_changed: Signal::new(),
+            mailbox: RefCell::new(mailbox),
+            mailbox_changed: Signal::new(),
             seen_packets: RefCell::new(SeenPacketCache::new(memory.seen_packet_cache_len)),
             pending_forwards: RefCell::new(Vec::with_capacity(
                 memory.outbound_queue_len.min(OUTBOUND_QUEUE_CAPACITY),
@@ -296,6 +302,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let previous_lowvoltage = config.lowvoltage();
         let previous_gps = config.gps_enabled();
         let previous_room = config.room().clone();
+        let previous_mailbox = config.mailbox().clone();
         update(&mut config)?;
         let lowvoltage = config.lowvoltage();
         if lowvoltage.enabled != previous_lowvoltage.enabled
@@ -308,6 +315,9 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             || config.gps_enabled() != previous_gps
         {
             self.periodic_changed.signal(());
+        }
+        if *config.mailbox() != previous_mailbox {
+            self.mailbox.borrow_mut().set_owners(config.mailbox());
         }
         if *config.room() != previous_room {
             self.room_changed.signal(());
@@ -1375,6 +1385,7 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
                     event.received_at_ms,
                 )
                 .await;
+            mailbox::hear(&protocol_packet, &node_hash, context);
             // Check first: handling the packet can end the session needed to decrypt it.
             let is_final_destination = protocol_packet.route_type.is_flood()
                 && cli::is_for_this_node(&protocol_packet, context).await;
@@ -2007,14 +2018,17 @@ async fn prepare_flood_forward<P: Platform, S: Storage>(
         && !context.is_seen_or_pending(signature)
     {
         let limit = context.with_config(|config| config.direct_rate()).await;
+        let entry = packet
+            .normal_path()
+            .and_then(|path| path.first_hash()?.first().copied());
         let allowed = if dry {
             let mut copy = context.direct_limiter.borrow().clone();
-            copy.allows(limit.rate(busy), now_ms)
+            copy.allows(entry, limit.rate(busy), now_ms)
         } else {
             context
                 .direct_limiter
                 .borrow_mut()
-                .allows(limit.rate(busy), now_ms)
+                .allows(entry, limit.rate(busy), now_ms)
         };
         if !allowed {
             if dry {

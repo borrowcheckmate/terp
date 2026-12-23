@@ -1,9 +1,10 @@
 //! Limits how many flooded direct messages (TXT_MSG) a repeater passes on, as
 //! `filter rate 02` in the Dutch MeshCore firmware. A phone floods a direct
 //! message only while it has no route to the receiver, so honest ones are rare,
-//! and a repeater can't read them to tell them apart. All senders share the limit.
+//! and a repeater can't read them to tell them apart. All senders share the limit,
+//! but what entered the mesh at one repeater can only use part of it.
 
-use alloc::{format, string::String};
+use alloc::{format, string::String, vec::Vec};
 
 /// The longest window, a day.
 pub const MAX_SECONDS: u32 = 86_400;
@@ -82,17 +83,60 @@ impl DirectLimit {
     }
 }
 
-/// A generic cell rate algorithm: a burst of `limit`, then one message every
-/// `seconds / limit`. It keeps one time, so its memory never grows.
+/// Percentage of the limit for messages that entered the mesh at one repeater,
+/// so that a spammer there leaves room for the others. At 40 one phone without
+/// spam loses nothing up to 15 messages a minute; at 25 it does.
+const ENTRY_PERCENT: u32 = 40;
+/// Paths can be made up, so there is no end to the entries.
+const MAX_ENTRIES: usize = 16;
+
+/// The limit, for all messages and for each repeater where they entered.
 #[derive(Clone, Debug, Default)]
 pub struct DirectLimiter {
-    /// When the allowance is full again.
-    full_at_ms: u64,
+    all: Allowance,
+    /// The first byte of the entry repeater's hash.
+    entries: Vec<(u8, Allowance)>,
 }
 
 impl DirectLimiter {
     /// Whether a new message may pass, and if so, takes it from the allowance.
-    pub fn allows(&mut self, rate: DirectRate, now_ms: u64) -> bool {
+    /// `entry` is the first repeater of its path, none if this is the first.
+    pub fn allows(&mut self, entry: Option<u8>, rate: DirectRate, now_ms: u64) -> bool {
+        let Some(entry) = entry.filter(|_| rate.limit > 0) else {
+            return self.all.allows(rate, now_ms);
+        };
+        let part = DirectRate {
+            limit: (u32::from(rate.limit) * ENTRY_PERCENT / 100).max(1) as u16,
+            ..rate
+        };
+        let found = self.entries.iter().position(|(key, _)| *key == entry);
+        let mut own = found.map_or_else(Allowance::default, |index| self.entries[index].1.clone());
+        if !own.allows(part, now_ms) || !self.all.allows(rate, now_ms) {
+            return false;
+        }
+        // The one that used least makes room.
+        let index = found.or_else(|| {
+            (self.entries.len() == MAX_ENTRIES)
+                .then(|| (0..MAX_ENTRIES).min_by_key(|&index| self.entries[index].1.full_at_ms))?
+        });
+        match index {
+            Some(index) => self.entries[index] = (entry, own),
+            None => self.entries.push((entry, own)),
+        }
+        true
+    }
+}
+
+/// A generic cell rate algorithm: a burst of `limit`, then one message every
+/// `seconds / limit`. It keeps one time, so its memory never grows.
+#[derive(Clone, Debug, Default)]
+struct Allowance {
+    /// When the allowance is full again.
+    full_at_ms: u64,
+}
+
+impl Allowance {
+    fn allows(&mut self, rate: DirectRate, now_ms: u64) -> bool {
         if rate.limit == 0 {
             return true;
         }
@@ -112,7 +156,6 @@ impl DirectLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec::Vec;
 
     const FIVE_A_MINUTE: DirectRate = DirectRate {
         limit: 5,
@@ -122,7 +165,7 @@ mod tests {
     fn passed(limiter: &mut DirectLimiter, rate: DirectRate, times_ms: &[u64]) -> usize {
         times_ms
             .iter()
-            .filter(|now| limiter.allows(rate, **now))
+            .filter(|now| limiter.allows(None, rate, **now))
             .count()
     }
 
@@ -132,9 +175,9 @@ mod tests {
         let start = 1_000_000;
         assert_eq!(passed(&mut limiter, FIVE_A_MINUTE, &[start; 8]), 5);
         // One comes back every 12 seconds.
-        assert!(!limiter.allows(FIVE_A_MINUTE, start + 11_999));
-        assert!(limiter.allows(FIVE_A_MINUTE, start + 12_000));
-        assert!(!limiter.allows(FIVE_A_MINUTE, start + 12_000));
+        assert!(!limiter.allows(None, FIVE_A_MINUTE, start + 11_999));
+        assert!(limiter.allows(None, FIVE_A_MINUTE, start + 12_000));
+        assert!(!limiter.allows(None, FIVE_A_MINUTE, start + 12_000));
         // A steady flood gets 5 a minute through, however fast it is:
         let flood: Vec<u64> = (0..6_000).map(|i| start + 100_000 + i * 100).collect();
         // The burst, then one at 12 s, 24 s, ... up to 588 s.
@@ -147,6 +190,49 @@ mod tests {
     }
 
     #[test]
+    fn one_entry_repeater_leaves_room_for_the_others() {
+        let mut limiter = DirectLimiter::default();
+        let mut from = |entry, times| {
+            (0..times)
+                .filter(|_| limiter.allows(entry, FIVE_A_MINUTE, 0))
+                .count()
+        };
+        assert_eq!(from(Some(1), 100), 2);
+        assert_eq!(from(Some(2), 1), 1);
+        assert_eq!(from(None, 1), 1);
+        // The limit of all together still holds, whatever the path says.
+        assert_eq!(
+            (3..=255).map(|entry| from(Some(entry), 1)).sum::<usize>(),
+            1
+        );
+        assert!(limiter.allows(Some(1), FIVE_A_MINUTE, 60_000));
+        // Even the lowest limit lets one through.
+        let one = DirectRate {
+            limit: 1,
+            seconds: 60,
+        };
+        assert!(DirectLimiter::default().allows(Some(1), one, 0));
+    }
+
+    #[test]
+    fn made_up_paths_fill_a_bounded_table() {
+        let mut limiter = DirectLimiter::default();
+        let many = DirectRate {
+            limit: 1_000,
+            seconds: 60,
+        };
+        for _ in 0..3 {
+            assert!(limiter.allows(Some(0), many, 0));
+        }
+        for entry in 1..=255 {
+            assert!(limiter.allows(Some(entry), many, 0));
+        }
+        assert_eq!(limiter.entries.len(), MAX_ENTRIES);
+        // The one that used most is still known.
+        assert!(limiter.entries.iter().any(|(entry, _)| *entry == 0));
+    }
+
+    #[test]
     fn a_limit_of_zero_is_none() {
         let mut limiter = DirectLimiter::default();
         let off = DirectRate {
@@ -154,6 +240,7 @@ mod tests {
             seconds: 60,
         };
         assert_eq!(passed(&mut limiter, off, &[0; 1000]), 1000);
+        assert!((0..1000).all(|_| limiter.allows(Some(1), off, 0)));
         // More than a thousand a second costs nothing each, and never overflows.
         let many = DirectRate {
             limit: u16::MAX,

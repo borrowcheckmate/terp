@@ -24,13 +24,14 @@ fn every_setting_is_documented() {
     let docs = read("CONFIG.md");
     let missing: Vec<_> = settings
         .into_iter()
-        // Regions, filters and the GPS have their own commands: `region default`,
-        // `filter age`, `gps on`.
+        // Some have their own commands: `region default`, `filter age`, `gps on`,
+        // `mailbox add`.
         .filter(|name| {
             let command = match (name.strip_prefix("region."), name.strip_prefix("filter.")) {
                 (Some(name), _) => format!("region {name} "),
                 (_, Some(name)) => format!("filter {name} "),
                 _ if *name == "gps" => String::from("`gps on`"),
+                _ if *name == "mailbox" => String::from("mailbox add "),
                 _ => format!("set {name} "),
             };
             !docs.contains(&command)

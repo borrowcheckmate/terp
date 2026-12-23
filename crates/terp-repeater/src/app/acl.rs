@@ -75,7 +75,7 @@ impl Acl {
     }
 }
 
-fn parse_key(value: &str) -> Option<[u8; 32]> {
+pub(super) fn parse_key(value: &str) -> Option<[u8; 32]> {
     if value.len() != 64 || !value.is_ascii() {
         return None;
     }

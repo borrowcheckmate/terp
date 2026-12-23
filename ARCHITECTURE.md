@@ -38,6 +38,7 @@ docs/                the documentation website
 | Local console | `cli.rs` |
 | Scheduled adverts and sensor readings | `periodic.rs` |
 | Send posts to the room's members | `room.rs` |
+| Send kept messages to a companion that is back | `mailbox.rs` |
 | Screen and button | `ui.rs` |
 | Battery and low-voltage sleep | `battery.rs` |
 
@@ -63,6 +64,7 @@ Other modules in `app/`:
 | `direct_limit.rs` | How many flooded direct messages are repeated |
 | `regions.rs` | Regions and their flood rules |
 | `room.rs`, `room/` | The room server: `handler.rs` answers packets, `members.rs` has who is logged in, `posts.rs` the last 32 posts |
+| `mailbox.rs` | Direct messages kept, still encrypted, for the companions in `mailbox`, until a new zero-hop advert shows that one is back. A message is dropped when a returned path or an ACK shows that the companion got it. An ACK names no message, so it only counts within 10 seconds, for the last one waiting |
 | `radio_recovery.rs` | A failed radio start is retried after 1, 2, 4 … seconds, then once a minute; three receive errors in a row reset the chip. After ten failed starts or thirty errors in a row the radio stops reporting progress, so the watchdog reboots the board |
 | `busy.rs` | Whether the repeater is busy, for `dc.gate`, `filter rate 02 auto` and `radio.preamble busy`, or quiet, for the wait on a busy channel |
 | `ota_page.rs` | Who may use the update page a board serves over Wi-Fi: the `Origin` and `Host` decision, without allocation |
@@ -73,7 +75,7 @@ Other modules in `app/`:
 
 1. `radio_loop` receives it and puts it in the inbound queue.
 2. `handler_loop` decodes it and answers it if it is for this node, or else for the room. The room has its own key, made from the repeater's private key by a one-way hash, whose first byte differs from the repeater's.
-3. The forwarding rules drop it or accept it: seen before, hop limits, regions, loops, own floods, advert signatures and how often its node advertises. A group text that a public channel's key opens is dropped when it is malformed or, with `filter age`, old; it is then marked as seen, so that its copies count once. New flooded direct messages beyond `filter rate` are dropped and marked the same way. All senders share that limit, which keeps one time: when it is full again. While the repeater is busy, `dc.gate` drops new floods of other regions than its default one, marked the same way, and `filter rate 02 auto` takes the strict limit.
+3. The forwarding rules drop it or accept it: seen before, hop limits, regions, loops, own floods, advert signatures and how often its node advertises. A group text that a public channel's key opens is dropped when it is malformed or, with `filter age`, old; it is then marked as seen, so that its copies count once. New flooded direct messages beyond `filter rate` are dropped and marked the same way. All senders share that limit, but messages with the same first repeater in their path can use at most 40% of it. It keeps one time for all, and one for each of the last 16 first repeaters: when it is full again. While the repeater is busy, `dc.gate` drops new floods of other regions than its default one, marked the same way, and `filter rate 02 auto` takes the strict limit.
 
 Busy is the share of the last minute that the repeater transmitted, with what those two held back because it was busy, in six bins of 10 seconds: busy above `dc.gate.thresh`, quiet again below it minus `dc.gate.hyst`. The airtime it heard is shown, but doesn't count.
 4. An accepted packet goes into the outbound queue with a random delay. For a flood that is up to 2.5 times its airtime, and less with a higher `tier`.
