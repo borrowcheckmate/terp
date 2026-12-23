@@ -10,12 +10,15 @@
 #![no_std]
 
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
-use terp_repeater::platform::sensors::{SensorReadings, SensorValue, Sensors};
+use terp_repeater::platform::sensors::{
+    CHANNEL_SELF, GpsStatus, SensorReadings, SensorValue, Sensors,
+};
 
 mod aht;
 mod bme680;
 mod bmp085;
 mod bosch;
+mod gps;
 mod ina;
 mod lps22hb;
 mod mlx90614;
@@ -64,6 +67,7 @@ pub struct I2cSensors<I2C, D> {
     i2c: I2C,
     delay: D,
     found: Option<[Option<Sensor>; MAX_SENSORS]>,
+    gps: Option<gps::Gps>,
 }
 
 impl<I2C: I2c, D: DelayNs> I2cSensors<I2C, D> {
@@ -73,7 +77,15 @@ impl<I2C: I2c, D: DelayNs> I2cSensors<I2C, D> {
             i2c,
             delay,
             found: None,
+            gps: None,
         }
+    }
+
+    /// Also looks for a RAK12500 GPS, and reports its position on channel 1
+    /// while [`Sensors::set_gps`] has it on.
+    pub fn with_gps(mut self) -> Self {
+        self.gps = Some(gps::Gps::default());
+        self
     }
 
     async fn detect(&mut self) -> [Option<Sensor>; MAX_SENSORS] {
@@ -181,7 +193,23 @@ impl<I2C: I2c, D: DelayNs> I2cSensors<I2C, D> {
 }
 
 impl<I2C: I2c, D: DelayNs> Sensors for I2cSensors<I2C, D> {
+    async fn set_gps(&mut self, on: bool) {
+        if let Some(gps) = &mut self.gps {
+            gps.set(&mut self.i2c, &mut self.delay, on).await;
+        }
+    }
+
+    fn gps(&self) -> Option<GpsStatus> {
+        self.gps.as_ref().and_then(gps::Gps::status)
+    }
+
     async fn sample(&mut self, readings: &mut SensorReadings) {
+        // First, so that many sensors can't crowd the position out.
+        if let Some(gps) = &mut self.gps
+            && let Some(position) = gps.sample(&mut self.i2c, &mut self.delay).await
+        {
+            readings.push(CHANNEL_SELF, SensorValue::Gps(position));
+        }
         // Detection that was cancelled by the sample timeout starts over next time.
         let found = match self.found {
             Some(found) => found,

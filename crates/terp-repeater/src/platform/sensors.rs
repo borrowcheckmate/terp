@@ -210,11 +210,28 @@ impl SensorReadings {
     }
 }
 
+/// A GPS receiver that was found, as the `gps` command shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GpsStatus {
+    /// How many satellites the fix uses; `None` without a fix.
+    pub satellites: Option<u8>,
+}
+
 /// One driver or a collection of drivers, independent of I²C or MCU peripherals.
 /// Append successful readings only. Channel assignments belong to board code.
 /// Sampling must be cancellation-safe: the repeater cancels a batch after two seconds.
 pub trait Sensors {
     fn sample(&mut self, readings: &mut SensorReadings) -> impl Future<Output = ()>;
+
+    /// Starts or stops the GPS receiver, if there is one. Also cancellation-safe.
+    fn set_gps(&mut self, _on: bool) -> impl Future<Output = ()> {
+        core::future::ready(())
+    }
+
+    /// The GPS receiver, once one has been found.
+    fn gps(&self) -> Option<GpsStatus> {
+        None
+    }
 }
 
 /// Compose built-in and external drivers without allocating or sharing buses.
@@ -222,6 +239,15 @@ impl<A: Sensors, B: Sensors> Sensors for (A, B) {
     async fn sample(&mut self, readings: &mut SensorReadings) {
         self.0.sample(readings).await;
         self.1.sample(readings).await;
+    }
+
+    async fn set_gps(&mut self, on: bool) {
+        self.0.set_gps(on).await;
+        self.1.set_gps(on).await;
+    }
+
+    fn gps(&self) -> Option<GpsStatus> {
+        self.0.gps().or_else(|| self.1.gps())
     }
 }
 

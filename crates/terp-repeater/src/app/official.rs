@@ -173,7 +173,8 @@ fn convert_prefs(prefs: &Prefs, out: &mut Converted) {
         out.lose("the hop limit for messages with a region");
     }
     if is_on("gps.en") {
-        out.lose("the GPS settings");
+        out.set("gps", "on");
+        out.lose("the GPS period, and a GPS other than a RAK12500 on a RAK4631");
     }
     if is_on("power.pwr_sav_en") {
         out.lose("power saving");
