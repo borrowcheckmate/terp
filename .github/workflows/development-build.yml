@@ -45,7 +45,7 @@ jobs:
           version="$(basename terp-rak4631-*.uf2 .uf2)"
           version="${version#terp-rak4631-}"
           cat > ../notes.md <<EOF
-          **In development, not ready to use.** This firmware has never run on a real board. Don't install it on a repeater that people depend on.
+          **In development.** So far only the RAK4631 has run Terp on a real mesh. Don't install this on a repeater that people depend on.
 
           Made by itself from the newest \`develop\`, commit $COMMIT. It replaces the one before.
 

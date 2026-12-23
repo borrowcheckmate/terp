@@ -17,8 +17,8 @@ official firmware on one, and works together with the official MeshCore firmware
 [Problems](docs/src/problems.md)
 
 > [!WARNING]
-> This fork has no finished release yet, and its changes have only run in simulation, not on a real
-> board. Keep a USB cable at hand.
+> Terp has no finished release yet. Of the boards only the RAK4631 has run it on a real mesh, for a
+> night. Keep a USB cable at hand.
 
 ## What makes it different
 
@@ -78,8 +78,8 @@ signals weaken with distance, how much they fade and what a short preamble costs
   strength, `set dc.gate on` raised Terp to 99%. It is off, as it can cut off real messages of
   other regions.
 
-Read this as a comparison in simulation, not as a prediction for a real mesh. Nothing of this
-fork has run on a board yet. The [simulated mesh](docs/src/simulated-mesh.md) page has all
+Read this as a comparison in simulation, not as a prediction for a real mesh. None of these
+numbers were measured with radios. The [simulated mesh](docs/src/simulated-mesh.md) page has all
 numbers and how to measure them yourself.
 
 ## Compared with the official firmware
@@ -104,12 +104,10 @@ numbers and how to measure them yourself.
 
 | Board | State |
 | --- | --- |
-| Heltec V3, Heltec T096, RAK4631, Seeed Solar P1, Seeed XIAO nRF52840 | Tested |
-| Heltec V4 | V4.3 tested, other revisions not |
-| Heltec WSL3 | Not tested |
+| RAK4631 | Tested: [what ran and what didn't](https://github.com/borrowcheckmate/terp/issues/112) |
+| Heltec V3, Heltec V4.3, Heltec T096, Seeed Solar P1, Seeed XIAO nRF52840 | Not tested with Terp. The original project reports that MCRS works |
+| Heltec WSL3, other revisions of the Heltec V4 | Not tested |
 | Seeed Solar P1 Pro | Not tested. It uses the firmware of the P1 |
-
-"Tested" is what the original project reports, without the changes of this fork.
 
 ## Install
 
