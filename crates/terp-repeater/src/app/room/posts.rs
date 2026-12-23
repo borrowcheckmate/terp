@@ -49,7 +49,13 @@ pub struct Posts(VecDeque<Post>);
 impl Posts {
     /// The posts that were kept, at most `MAX_POSTS`.
     pub fn load(records: &[Vec<u8>]) -> Self {
-        Self(records.iter().filter_map(|r| Post::decode(r)).collect())
+        Self(
+            records
+                .iter()
+                .filter(|record| super::subject(record).is_none())
+                .filter_map(|record| Post::decode(record))
+                .collect(),
+        )
     }
 
     /// The clock can be behind the last post, as a restart forgets the time.

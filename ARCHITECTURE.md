@@ -62,7 +62,7 @@ Other modules in `app/`:
 | `channel_filter.rs` | Malformed and old group texts on Public and watched hashtag channels |
 | `direct_limit.rs` | How many flooded direct messages are repeated |
 | `regions.rs` | Regions and their flood rules |
-| `room.rs`, `room/` | The room server: `handler.rs` answers packets, `members.rs` has who is logged in, `posts.rs` the last 32 posts |
+| `room.rs`, `room/` | The room server: `handler.rs` answers packets, `members.rs` has who is logged in, `saved.rs` how they are kept in flash, `posts.rs` the last 32 posts |
 | `radio_recovery.rs` | A failed radio start is retried after 1, 2, 4 … seconds, then once a minute; three receive errors in a row reset the chip. After ten failed starts or thirty errors in a row the radio stops reporting progress, so the watchdog reboots the board |
 | `busy.rs` | Whether the repeater is busy, for `dc.gate`, `filter rate 02 auto` and `radio.preamble busy`, or quiet, for the wait on a busy channel |
 | `ota_page.rs` | Who may use the update page a board serves over Wi-Fi: the `Origin` and `Host` decision, without allocation |
@@ -107,7 +107,7 @@ With `--firmware` it then updates an nRF52840 board over this computer's Bluetoo
 
 `store.rs` keeps the settings text in fixed slots of two flash pages, each with a sequence number and checksum: two on nRF boards, four on ESP32. The valid slot with the highest number wins. A save writes another slot, the header last, and reads it back, so a power cut or failed write leaves the previous settings.
 
-`store/posts.rs` keeps the room's posts in the flash pages after the slots: three on most boards, two on the Heltec T096. Each post is appended with a checksum, and only when a page is full is the oldest one erased. A power cut loses at most the post being written, and the page being erased. It writes only once the settings store is open, as an earlier version's settings can be in those pages before that.
+`store/posts.rs` keeps the room's posts in the flash pages after the slots: three on most boards, two on the Heltec T096. Each post is appended with a checksum, and only when a page is full is the oldest one erased. Records about the room's members go in between: one for each at its login or new route, and one with how far all have read, once nothing is left to send. The last one about each member moves along when its page is erased, up to half a page. A member's record counts only while the password and access rule that let it in are the same. A power cut loses at most the record being written, and the page being erased. It writes only once the settings store is open, as an earlier version's settings can be in those pages before that.
 
 On ESP32, `store/partitions.rs` picks the place from the partition table. Our table has a partition for it. The official firmware's update page replaces only the app, so its table stays; then the slots go in its core dump partition, which neither our firmware nor a bootloader writes. Nothing older of ours is looked for there.
 

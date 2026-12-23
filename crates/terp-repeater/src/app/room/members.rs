@@ -32,6 +32,8 @@ pub struct Member {
     /// Differs for each post sent, so that repeaters don't drop a repeated one.
     pub attempt: u8,
     pub limit: RateLimiter,
+    /// Flash doesn't have it as it is now.
+    pub unsaved: bool,
 }
 
 impl Member {
@@ -101,6 +103,7 @@ impl Members {
                     failures: 0,
                     attempt: 0,
                     limit: RateLimiter::new(MAX_POSTS_AN_HOUR, 3_600_000),
+                    unsaved: false,
                 });
                 self.0.len() - 1
             }

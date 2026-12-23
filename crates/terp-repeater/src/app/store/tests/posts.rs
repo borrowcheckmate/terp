@@ -1,6 +1,6 @@
 //! The room's posts next to the settings.
 use super::*;
-use crate::app::room::MAX_POSTS;
+use crate::app::room::{MAX_POSTS, subject};
 
 fn post(number: usize) -> Vec<u8> {
     settings(number, 40 + number * 7 % 148)
@@ -74,6 +74,70 @@ fn a_power_cut_loses_at_most_the_new_post_and_the_oldest() {
         });
         store.append_post(&post(number)).unwrap();
     }
+}
+
+/// A record about a member, as `room/saved.rs` starts them.
+fn about(member: u8, version: u8, len: usize) -> Vec<u8> {
+    let mut record = vec![0xff; 4];
+    record.push(b'M');
+    record.extend([member; 32]);
+    record.resize(37 + len, version);
+    record
+}
+
+fn others(store: &mut SettingsStore<Flash>) -> Vec<Vec<u8>> {
+    let mut found = store.posts().unwrap();
+    found.retain(|record| subject(record).is_some());
+    found.sort();
+    found
+}
+
+#[test]
+fn the_last_record_about_each_member_stays_when_posts_push_out_pages() {
+    for kind in [Kind::Nrf, Kind::Esp, Kind::Dump] {
+        let flash = kind.blank();
+        let mut store = with_posts(kind, &flash);
+        for version in 0..3 {
+            for member in 0..10 {
+                store.append_post(&about(member, version, 30)).unwrap();
+            }
+        }
+        for number in 0..300 {
+            if number == 150 {
+                store.append_post(&about(3, 9, 30)).unwrap();
+            }
+            store.append_post(&post(number)).unwrap();
+            let expected: Vec<_> = (0..10)
+                .map(|member| {
+                    let new = member == 3 && number >= 150;
+                    about(member, if new { 9 } else { 2 }, 30)
+                })
+                .collect();
+            assert_eq!(others(&mut store), expected, "{kind:?} {number}");
+        }
+        let posts = store.posts().unwrap().len() - 10;
+        assert_eq!(posts, MAX_POSTS, "{kind:?}");
+    }
+}
+
+#[test]
+fn records_about_members_leave_room_for_posts() {
+    let flash = Kind::Nrf.blank();
+    let mut store = Kind::Nrf.open(&flash);
+    for member in 0..200 {
+        store.append_post(&about(member, 0, 90)).unwrap();
+    }
+    for number in 0..200 {
+        store.append_post(&post(number)).unwrap();
+    }
+    // The newest are left.
+    let left = others(&mut store).len();
+    assert!(left >= 10, "{left}");
+    assert!(others(&mut store).contains(&about(199, 0, 90)));
+    // Half of two pages is the least there is for posts.
+    let posts = store.posts().unwrap().len() - left;
+    assert!(posts >= 20, "{posts}");
+    assert!(store.posts().unwrap().contains(&post(199)));
 }
 
 #[test]

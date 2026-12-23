@@ -7,26 +7,41 @@ use crate::{
 use terp_protocol::{AdvertNodeType, Payload, PayloadKind};
 
 #[test]
-fn posts_survive_a_restart() {
-    let mut scene = Scene::new(Firmware::Ours, 2);
+fn posts_and_members_survive_a_restart() {
+    let mut scene = Scene::new(Firmware::Ours, 3);
     scene.mesh.world.clock_offset_s.set(1_000_000);
     scene.login(0, PASSWORD, 0).unwrap();
+    scene.login(1, PASSWORD, 0).unwrap();
     assert!(scene.post(0, "Voor de herstart"));
+    scene.run(30);
+    assert_eq!(scene.members[1].texts(), ["Voor de herstart"]);
+    let (old, _) = scene.members[1].post("Nog een keer");
+    scene.outbox.push_back(old.clone());
+    scene.run(30);
+    let before = scene.members[0].texts().len();
     // The clock starts again too, so it is behind the post.
     scene.mesh.world.clock_offset_s.set(0);
     scene.mesh.restart(0);
     assert!(scene.mesh.ask(0, "set room on").contains("OK"));
-    assert!(scene.mesh.ask(0, "get room.status").contains("posts 1"));
-    // Nobody is logged in any more.
-    assert!(!scene.post(0, "Nog steeds?"));
-    scene.login(0, PASSWORD, 0).unwrap();
-    scene.login(1, PASSWORD, 0).unwrap();
+    assert!(
+        scene
+            .mesh
+            .ask(0, "get room.status")
+            .contains("members 2, posts 2")
+    );
+    // A recording of an earlier message isn't a new post.
+    scene.outbox.push_back(old);
+    scene.run(30);
+    assert!(scene.mesh.ask(0, "get room.status").contains("posts 2,"));
+    assert_eq!(scene.members[0].texts().len(), before);
+    // No one has to log in again, or gets a post twice.
     assert!(scene.post(0, "Na de herstart"));
     scene.run(30);
     assert_eq!(
         scene.members[1].texts(),
         ["Voor de herstart", "Na de herstart"]
     );
+    assert!(!scene.post(2, "Ik was er niet bij"));
     assert!(scene.members[1].got[1].timestamp > scene.members[1].got[0].timestamp);
 }
 
