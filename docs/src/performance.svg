@@ -42,7 +42,7 @@ text{font:14px system-ui,sans-serif;fill:var(--ink)}.soft{font-size:12px;fill:va
 <path class="ours" d="M250 578h387.2q4 0 4 4v10q0 4 -4 4h-387.2z"/><text x="648.2" y="592">97.8%</text>
 <text x="20" y="637">Flooded direct-message spam</text><text class="soft" x="20" y="654">25 a minute, next to 2 real ones</text>
 <path class="official" d="M250 620h182.4q4 0 4 4v10q0 4 -4 4h-182.4z"/><text x="443.4" y="634">46.6%</text>
-<path class="ours" d="M250 640h307.6q4 0 4 4v10q0 4 -4 4h-307.6z"/><text x="568.6" y="654">77.9%</text>
+<path class="ours" d="M250 640h311.6q4 0 4 4v10q0 4 -4 4h-311.6z"/><text x="572.6" y="654">78.9%</text>
 <text x="20" y="699">Junk on an unknown channel</text><text class="soft" x="20" y="716">25 a minute, next to 5 real ones</text>
 <path class="official" d="M250 682h187.2q4 0 4 4v10q0 4 -4 4h-187.2z"/><text x="448.2" y="696">47.8%</text>
 <path class="ours" d="M250 702h192.4q4 0 4 4v10q0 4 -4 4h-192.4z"/><text x="453.4" y="716">49.1%</text>
