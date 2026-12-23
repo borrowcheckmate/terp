@@ -414,7 +414,7 @@ pub fn official(mode: Option<&str>) -> Result<(), String> {
         ),
         Some(other) => Err(format!("unknown mode {other}")),
         None => {
-            test(&["official::", "room::"], &[])?;
+            test(&["official::", "remote::", "room::"], &[])?;
             test(
                 &["--ignored", "official_table"],
                 &[("MESH_AFTER", work.join("defaults"))],

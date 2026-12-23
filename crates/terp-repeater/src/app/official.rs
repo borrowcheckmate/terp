@@ -90,6 +90,7 @@ fn convert_prefs(prefs: &Prefs, out: &mut Converted) {
     for (theirs, ours) in [
         ("name", "node.name"),
         ("pass", "remote.password"),
+        ("ro_pass", "ro.password"),
         ("owner", "owner.info"),
         ("f_adv_int", "flood.advert.interval"),
         ("radio.sf", "radio.spreading_factor"),
@@ -165,9 +166,6 @@ fn convert_prefs(prefs: &Prefs, out: &mut Converted) {
 
     if get("guest").is_some_and(|password| !password.is_empty()) {
         out.lose("the guest password");
-    }
-    if get("ro_pass").is_some_and(|password| !password.is_empty()) {
-        out.lose("the read-only password");
     }
     if number("repeat.f_max").is_some_and(|hops| hops < 63) {
         out.lose("the hop limit for messages with a region");
@@ -313,16 +311,23 @@ fn convert_regions(file: &[u8], out: &mut Converted) {
 }
 
 fn convert_contacts(file: &[u8], out: &mut Converted) {
-    let mut others = 0;
-    for contact in file.as_chunks::<CONTACT_LEN>().0 {
-        if contact[32] & 3 == 3 {
-            out.set(&format!("acl.{}", hex(&contact[..32])), "admin");
-        } else {
-            others += 1;
-        }
+    let contacts = file.as_chunks::<CONTACT_LEN>().0;
+    let with_role = |role: u8| {
+        contacts
+            .iter()
+            .filter(move |contact| contact[32] & 3 == role)
+    };
+    // Admins first, as there can be more than fit.
+    for contact in with_role(3) {
+        out.set(&format!("acl.{}", hex(&contact[..32])), "admin");
     }
-    if others > 0 {
-        out.lose(&format!("{others} users who are not admins"));
+    // On a repeater, read-write gives the same rights as read-only.
+    for contact in with_role(1).chain(with_role(2)) {
+        out.set(&format!("ro.acl.{}", hex(&contact[..32])), "read-only");
+    }
+    let guests = with_role(0).count();
+    if guests > 0 {
+        out.lose(&format!("{guests} users who are guests"));
     }
 }
 
@@ -465,7 +470,8 @@ mod tests {
         let mut contacts = Vec::new();
         for id in 0..100 {
             contacts.extend([id; 32]);
-            contacts.push(3);
+            // An admin after all the others comes first.
+            contacts.push(if id < 99 { 1 } else { 3 });
             contacts.resize(contacts.len() + CONTACT_LEN - 33, 0);
         }
         let (config, lost) = import(OfficialFiles {
@@ -475,6 +481,7 @@ mod tests {
             ..Default::default()
         });
         assert!(config.len() <= 4096, "{}", config.len());
-        assert!(lost.iter().any(|lost| lost.starts_with("acl.")));
+        assert!(lost.iter().any(|lost| lost.starts_with("ro.acl.")));
+        assert!(config.contains(&format!("acl.{}=admin", hex(&[99; 32]))));
     }
 }

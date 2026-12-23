@@ -84,6 +84,7 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
     let initial = context.with_config(intervals).await;
     let now_ms = context.platform.now_millis();
     let mut schedules = initial.map(|interval| Schedule::new(interval, now_ms));
+    let mut subscriptions = Schedule::new(0, now_ms);
     let mut gps_on = None;
     loop {
         // Reset before reading config so changes during processing remain latched.
@@ -92,6 +93,21 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
         let now_ms = context.platform.now_millis();
         let [zero_hop_due, flood_due, sensor_due] =
             core::array::from_fn(|i| schedules[i].due(current[i], now_ms));
+        let subscribed = context
+            .remote_logins
+            .lock()
+            .await
+            .subscribers(now_ms)
+            .next()
+            .is_some();
+        let push_due = subscriptions.due(
+            if subscribed {
+                super::subscription::INTERVAL_MS
+            } else {
+                0
+            },
+            now_ms,
+        );
         let gps = context.with_config(|config| config.gps_enabled()).await;
         // Also true at the start, for the first sample.
         let gps_changed = gps_on.replace(gps) != Some(gps);
@@ -100,11 +116,14 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
         }
         if current[2] == 0 {
             *context.sensor_readings.borrow_mut() = SensorReadings::default();
-        } else if sensor_due || gps_changed {
+        } else if sensor_due || push_due || gps_changed {
             let readings = sample_sensors(sensors, &mut delay).await;
             *context.sensor_readings.borrow_mut() = readings;
         }
         context.gps.set(sensors.gps());
+        if push_due {
+            super::subscription::push(context).await;
+        }
         if flood_due {
             let packet = context
                 .with_config(|config| {
@@ -124,7 +143,7 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
             super::room::advertise(false, context).await;
         }
         let now_ms = context.platform.now_millis();
-        match next_wakeup_ms(&schedules, now_ms) {
+        match next_wakeup_ms(schedules.iter().chain([&subscriptions]), now_ms) {
             Some(remaining_ms) => {
                 embassy_futures::select::select(
                     sleep_ms(&mut delay, remaining_ms),
@@ -137,9 +156,12 @@ pub(crate) async fn run<P: Platform, S: Storage, T: Sensors>(
     }
 }
 
-fn next_wakeup_ms(schedules: &[Schedule], now_ms: u64) -> Option<u64> {
+fn next_wakeup_ms<'a>(
+    schedules: impl IntoIterator<Item = &'a Schedule>,
+    now_ms: u64,
+) -> Option<u64> {
     schedules
-        .iter()
+        .into_iter()
         .filter_map(|schedule| schedule.remaining_ms(now_ms))
         .min()
 }

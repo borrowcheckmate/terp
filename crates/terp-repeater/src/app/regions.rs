@@ -351,7 +351,7 @@ impl RegionMap {
         }
     }
 
-    fn find_by_id(&self, id: u16) -> Option<&RegionEntry> {
+    pub(super) fn find_by_id(&self, id: u16) -> Option<&RegionEntry> {
         self.entries.iter().find(|entry| entry.id == id)
     }
 

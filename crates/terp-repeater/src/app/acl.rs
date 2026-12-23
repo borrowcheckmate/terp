@@ -4,6 +4,7 @@ use core::fmt::Write;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Admin,
+    ReadOnly,
     Deny,
 }
 
@@ -19,6 +20,7 @@ impl Acl {
         let key = parse_key(key).ok_or(())?;
         let role = match role {
             "admin" => Some(Role::Admin),
+            "read-only" => Some(Role::ReadOnly),
             "deny" => Some(Role::Deny),
             "unset" => None,
             _ => return Err(()),
@@ -33,12 +35,18 @@ impl Acl {
 
     pub fn write_config(&self, out: &mut String) {
         for (key, role) in &self.0 {
-            out.push_str("acl.");
+            // Versions without this role skip an unknown key, but refuse all
+            // settings over an unknown role.
+            out.push_str(match role {
+                Role::ReadOnly => "ro.acl.",
+                _ => "acl.",
+            });
             for byte in key {
                 let _ = write!(out, "{byte:02x}");
             }
             out.push_str(match role {
                 Role::Admin => "=admin\n",
+                Role::ReadOnly => "=read-only\n",
                 Role::Deny => "=deny\n",
             });
         }

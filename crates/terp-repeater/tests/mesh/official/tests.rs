@@ -154,11 +154,13 @@ const FILES: [&str; 4] = [
 fn its_files_become_our_settings() {
     let admin = "ab".repeat(32);
     let reader = "cd".repeat(32);
+    let writer = "ef".repeat(32);
     let files = files_after(
         [7; 32],
         &[
             "set name Dak \u{2192} \"Noord\"",
             "password geheim=1",
+            "set ro.password kijk=2",
             "set owner.info Me|and \\you",
             "set radio 869.525,250,11,6",
             "set tx 20",
@@ -180,6 +182,7 @@ fn its_files_become_our_settings() {
             "region save",
             &format!("setperm {admin} 3"),
             &format!("setperm {reader} 1"),
+            &format!("setperm {writer} 2"),
         ],
         &FILES,
     );
@@ -204,6 +207,7 @@ fn its_files_become_our_settings() {
     for line in [
         "node.name=Dak \u{2192} \"Noord\"",
         "remote.password=geheim=1",
+        "ro.password=kijk=2",
         "owner.info=Me\\nand \\\\you",
         "radio.frequency_hz=869525000",
         "radio.bandwidth_hz=250000",
@@ -225,14 +229,15 @@ fn its_files_become_our_settings() {
         "region.be=false",
         "region.*=false",
         &format!("acl.{admin}=admin"),
+        &format!("ro.acl.{reader}=read-only"),
+        &format!("ro.acl.{writer}=read-only"),
     ] {
         assert!(
             text.lines().any(|found| found == line),
             "{line} not in\n{text}"
         );
     }
-    assert!(!text.contains(&reader));
-    assert_eq!(lost, ["1 users who are not admins"]);
+    assert!(lost.is_empty(), "{lost:?}");
 }
 
 #[test]

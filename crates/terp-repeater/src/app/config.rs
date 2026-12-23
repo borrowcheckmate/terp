@@ -65,6 +65,7 @@ pub struct AppConfig {
     node_name: String,
     owner_info: String,
     remote_cli_password: String,
+    read_only_password: String,
     acl: super::acl::Acl,
     ntp: String,
     wifi: WifiConfig,
@@ -313,7 +314,10 @@ impl AppConfig {
             let mut line = key.clone();
             line.push('=');
             write_escaped_value(&mut line, &value);
-            if key.starts_with("region.") || key.starts_with("acl.") {
+            if ["region.", "acl.", "ro.acl."]
+                .iter()
+                .any(|list| key.starts_with(list))
+            {
                 let len = len.get_or_insert_with(|| encode_config_text(&config).len());
                 *len += line.len() + 1;
                 if *len > APP_CONFIG_MAX_LEN {
@@ -405,6 +409,7 @@ impl AppConfig {
             node_name: stored.node_name,
             owner_info: stored.owner_info,
             remote_cli_password: stored.remote_cli_password,
+            read_only_password: stored.read_only_password,
             acl: stored.acl,
             ntp: stored.ntp,
             wifi: stored.wifi,
@@ -474,6 +479,11 @@ impl AppConfig {
 
     pub fn remote_cli_password(&self) -> &str {
         &self.remote_cli_password
+    }
+
+    /// Empty when nobody can log in with it.
+    pub fn read_only_password(&self) -> &str {
+        &self.read_only_password
     }
 
     pub fn ntp(&self) -> &str {
@@ -644,6 +654,7 @@ impl AppConfig {
             "name" => self.node_name = defaults.node_name,
             "owner.info" => self.owner_info = defaults.owner_info,
             "password" => self.remote_cli_password = defaults.remote_cli_password,
+            "ro.password" => self.read_only_password = defaults.read_only_password,
             "lat" => self.latitude_microdegrees = defaults.latitude_microdegrees,
             "lon" => self.longitude_microdegrees = defaults.longitude_microdegrees,
             "ntp" => self.ntp = defaults.ntp,
@@ -898,7 +909,23 @@ impl AppConfig {
         if password.len() > MAX_SENDABLE_PASSWORD_LEN {
             return Err(ConfigError::InvalidPassword);
         }
-        self.remote_cli_password = fit_password(password);
+        let password = fit_password(password);
+        if password == self.read_only_password {
+            return Err(ConfigError::SamePassword);
+        }
+        self.remote_cli_password = password;
+        Ok(())
+    }
+
+    /// An empty one ends logins with it.
+    pub fn set_read_only_password(&mut self, password: &str) -> Result<(), ConfigError> {
+        if password.len() > MAX_SENDABLE_PASSWORD_LEN {
+            return Err(ConfigError::InvalidPassword);
+        }
+        if password == self.remote_cli_password {
+            return Err(ConfigError::SamePassword);
+        }
+        self.read_only_password = password.into();
         Ok(())
     }
 
@@ -1205,6 +1232,7 @@ struct StoredAppConfig {
     node_name: String,
     owner_info: String,
     remote_cli_password: String,
+    read_only_password: String,
     acl: super::acl::Acl,
     ntp: String,
     wifi: WifiConfig,
@@ -1257,6 +1285,7 @@ impl StoredAppConfig {
                 .unwrap_or_else(|_| String::from("Repeater")),
             owner_info: String::new(),
             remote_cli_password: String::new(),
+            read_only_password: String::new(),
             acl: super::acl::Acl::default(),
             ntp: String::new(),
             wifi: WifiConfig::default(),
@@ -1337,6 +1366,7 @@ impl StoredAppConfig {
                 .unwrap_or_else(|_| String::from("Repeater")),
             owner_info: String::from(config.owner_info()),
             remote_cli_password: fit_password(config.remote_cli_password()),
+            read_only_password: config.read_only_password.clone(),
             acl: config.acl.clone(),
             ntp: config.ntp.clone(),
             wifi: config.wifi.clone(),
@@ -1478,6 +1508,9 @@ fn decode_config_layer(
             "remote.password" => {
                 config.remote_cli_password = fit_password(&value);
             }
+            "ro.password" if value.len() <= MAX_SENDABLE_PASSWORD_LEN => {
+                config.read_only_password = value;
+            }
             "ntp" => {
                 validate_ntp_host(&value).ok()?;
                 config.ntp = value;
@@ -1586,8 +1619,8 @@ fn decode_config_layer(
             "loop.detect" => {
                 config.loop_detection = LoopDetection::parse(&value)?;
             }
-            key if key.starts_with("acl.") => {
-                config.acl.set(key.strip_prefix("acl.")?, &value).ok()?;
+            key if key.starts_with("acl.") || key.starts_with("ro.acl.") => {
+                config.acl.set(key.rsplit('.').next()?, &value).ok()?;
             }
             key if key.starts_with("region.") => {
                 let name = key.strip_prefix("region.")?;
@@ -1700,6 +1733,9 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
         out.push_str("remote.password=");
         out.push_str("<redacted>");
         out.push('\n');
+    }
+    if config.read_only_password != defaults.read_only_password {
+        write_read_only_password(&mut out, &config.read_only_password, true);
     }
 
     if config.ntp != defaults.ntp {
@@ -1978,6 +2014,7 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
         write_escaped_value(&mut out, &config.remote_cli_password);
     }
     out.push('\n');
+    write_read_only_password(&mut out, &config.read_only_password, redact_secrets);
 
     let _ = writeln!(
         &mut out,
@@ -2178,6 +2215,7 @@ pub enum ConfigError {
     UnknownSetting,
     InvalidName,
     InvalidPassword,
+    SamePassword,
     InvalidRoomSetting,
     InvalidAcl,
     InvalidLatitude,
@@ -2214,6 +2252,9 @@ impl fmt::Display for ConfigError {
             ),
             ConfigError::InvalidPassword => {
                 f.write_str("password too long (the app sends at most 15 bytes)")
+            }
+            ConfigError::SamePassword => {
+                f.write_str("the admin and read-only passwords must differ")
             }
             ConfigError::InvalidLatitude => f.write_str("invalid latitude"),
             ConfigError::InvalidLongitude => f.write_str("invalid longitude"),
@@ -2294,6 +2335,16 @@ fn fit_password(input: &str) -> String {
     }
 
     output
+}
+
+fn write_read_only_password(out: &mut String, password: &str, redact: bool) {
+    out.push_str("ro.password=");
+    if redact && !password.is_empty() {
+        out.push_str("<redacted>");
+    } else {
+        write_escaped_value(out, password);
+    }
+    out.push('\n');
 }
 
 fn write_escaped_value(out: &mut String, value: &str) {

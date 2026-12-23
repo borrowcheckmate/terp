@@ -55,7 +55,8 @@ Other modules in `app/`:
 | `settings_block.rs` | Settings filled into a finished image |
 | `store.rs`, `store/` | Settings in flash, and taking over those of earlier versions |
 | `identity.rs`, `crypto.rs` | Keys, signatures and encrypted payloads |
-| `remote.rs`, `acl.rs` | Remote logins, sessions and roles |
+| `remote.rs`, `acl.rs` | Remote logins, sessions and roles: 4 logins at once for each of guest, read-only and admin |
+| `subscription.rs` | Telemetry that is sent when it changes. A subscription is part of a login, so it ends with it. While there is one, `periodic.rs` reads the sensors every minute |
 | `discovery.rs`, `neighbours.rs` | Adverts, discovery and the neighbour list |
 | `advert_limit.rs` | How often adverts are repeated |
 | `channel_filter.rs` | Malformed and old group texts on Public and watched hashtag channels |
