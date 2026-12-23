@@ -2,6 +2,7 @@
 //! of a Makefile and scripts. Needs only Rust, plus `espflash` for Heltec
 //! boards and a C++ compiler for the official firmware.
 
+mod app;
 mod compare;
 mod images;
 mod nl;
@@ -19,6 +20,7 @@ Usage: cargo xtask <command>
                         (-merged.bin, -upgrade.bin). A bare profile name is
                         looked up in profiles/
   flash <heltec board>  Builds and installs over USB with espflash
+  app                   The desktop app for this system as one file in dist/
   version               The version the files are named with
   uf2 <base> <in.bin> <out.uf2>
   dfu-package <in.bin> <out.zip>
@@ -51,6 +53,7 @@ fn main() -> ExitCode {
     let result = match words.as_slice() {
         ["build", board, rest @ ..] => build(board, rest),
         ["flash", board] => flash(board),
+        ["app"] => app::package(),
         ["version"] => {
             println!("{}", version());
             Ok(())

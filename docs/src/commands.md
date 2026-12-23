@@ -71,6 +71,8 @@ cd crates/terp-desktop
 cargo run --release
 ```
 
+`cargo xtask app`, from the top of the repository, makes one file of it for the system you are on, in `dist/`.
+
 ## Testing on a USB cable
 
 `trace` and `test rx` work only on the USB console. Over the radio and over Telnet they are refused, so nobody away from the board can watch its traffic or try packets on it. `selftest` also works over Telnet and, for an admin, from the MeshCore app; there it answers in one line, `OK` or `WARN` with the short reasons, for example `WARN radio recovered 3x, sensors: none`.
