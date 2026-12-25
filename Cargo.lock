@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "terp-repeater"
-version = "0.3.2"
+version = "0.1.0"
 dependencies = [
  "aes 0.9.3",
  "base64",

@@ -2570,7 +2570,7 @@ dependencies = [
 
 [[package]]
 name = "terp-esp32"
-version = "0.3.2"
+version = "0.1.0"
 dependencies = [
  "critical-section",
  "defmt 1.2.0",
@@ -2612,7 +2612,7 @@ dependencies = [
 
 [[package]]
 name = "terp-repeater"
-version = "0.3.2"
+version = "0.1.0"
 dependencies = [
  "aes 0.9.3",
  "base64",

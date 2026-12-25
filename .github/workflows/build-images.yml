@@ -44,6 +44,26 @@ env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
+  licences:
+    name: Licences
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          repository: borrowcheckmate/terp
+          ref: ${{ inputs.REF || '' }}
+
+      - name: Collect the licence texts
+        run: cargo xtask licences
+
+      - name: Upload them
+        uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: dist/terp-licences.txt
+          if-no-files-found: error
+
   build_esp32:
     name: ${{ matrix.board.name }}
     runs-on: ubuntu-latest
