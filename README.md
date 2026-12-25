@@ -17,8 +17,8 @@ official firmware on one, and works together with the official MeshCore firmware
 [Problems](docs/src/problems.md)
 
 > [!WARNING]
-> Terp has no finished release yet. Of the boards only the RAK4631 has run it on a real mesh, for a
-> night. Keep a USB cable at hand.
+> Terp has no finished release yet. Of the boards only the RAK4631 has run it on a real mesh, for
+> 31 hours in a row. Keep a USB cable at hand.
 
 ## What makes it different
 
@@ -143,6 +143,15 @@ for the workflow and [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is laid
 
 Codex helped to write some, but not all, of the original code. Thanks to the
 [coreprotocol.org](https://coreprotocol.org) team, whose documentation made this possible.
+
+## Stars
+
+<a href="https://www.star-history.com/#borrowcheckmate/terp&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=borrowcheckmate/terp&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=borrowcheckmate/terp&type=Date" width="640" alt="Line chart of the GitHub stars of Terp over time">
+  </picture>
+</a>
 
 ## Licence
 
