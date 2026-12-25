@@ -47,6 +47,8 @@ Seen packets are the signatures of the last packets a repeater repeated or sent,
 
 A node may have 3 flooded adverts repeated, then one an hour. Its adverts count after their signature was checked, and each only once. Its advert also has to be newer than its last one, until 24 hours after its allowance is full again. Refused adverts are dropped before their signature is checked, and counted once each for `stats-adverts`. With `advert.limit=count` they are only counted. `advert_limit.rs` remembers 512 nodes (8 KiB) by the first 8 bytes of their key. All other nodes share one limit, 240 at once and then 360 an hour, so that new keys don't help much. A full table forgets the node that is closest to its full allowance. The limit only affects forwarding.
 
+With `clock.mesh`, a clock that nobody set takes its time from adverts, whose signature is checked first, at most 20 a minute. `mesh_clock.rs` keeps the newest time of the last 16 nodes for two days, by the uptime. When at least 5 of them, and more than half, are within 5 minutes of the middle one, the clock gets that time, and again when it is more than a minute off. NTP and `clock sync` always win.
+
 Other modules in `app/`:
 
 | Module | Purpose |
@@ -59,6 +61,7 @@ Other modules in `app/`:
 | `subscription.rs` | Telemetry that is sent when it changes. A subscription is part of a login, so it ends with it. While there is one, `periodic.rs` reads the sensors every minute |
 | `discovery.rs`, `neighbours.rs` | Adverts, discovery and the neighbour list |
 | `advert_limit.rs` | How often adverts are repeated |
+| `mesh_clock.rs` | The time, from the adverts of others |
 | `channel_filter.rs` | Malformed and old group texts on Public and watched hashtag channels |
 | `direct_limit.rs` | How many flooded direct messages are repeated |
 | `delivery.rs` | Sending routed packets again, and leaving out floods the neighbours already have |

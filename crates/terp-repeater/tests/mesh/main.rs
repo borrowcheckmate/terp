@@ -4,6 +4,7 @@
 //!
 //! Not simulated: the hardware watchdog, storage, noise and the capture effect.
 mod busy;
+mod clock;
 mod compare;
 mod console;
 mod delivery;

@@ -1,6 +1,11 @@
 //! The firmwares a simulated node can run, and the settings they get.
 use super::{SimPlatform, SimRadio, World, random_seed};
 use crate::console::SimConsole;
+use std::{
+    cell::{Cell, RefCell},
+    future::pending,
+    rc::Rc,
+};
 use terp_repeater::{
     Repeater,
     app::{config::AppConfig, settings_block},
@@ -10,11 +15,6 @@ use terp_repeater::{
         sensors::{SensorReadings, SensorValue, Sensors},
         storage,
     },
-};
-use std::{
-    cell::{Cell, RefCell},
-    future::pending,
-    rc::Rc,
 };
 
 /// The firmware a simulated node runs.
@@ -159,6 +159,7 @@ pub async fn run_repeater(
         node,
         seed,
         random: Cell::new(random_seed(seed, node)),
+        clock_offset_s: Cell::new(None),
     };
     let mut radio = SimRadio::new(world.clone(), node);
     Repeater::new(
