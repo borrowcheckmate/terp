@@ -17,8 +17,8 @@ official firmware on one, and works together with the official MeshCore firmware
 [Problems](docs/src/problems.md)
 
 > [!WARNING]
-> Terp has no finished release yet. Of the boards only the RAK4631 has run it on a real mesh, for a
-> night. Keep a USB cable at hand.
+> Terp has no finished release yet. Of the boards only the RAK4631 has run it on a real mesh, for
+> 31 hours in a row. Keep a USB cable at hand.
 
 ## What makes it different
 
