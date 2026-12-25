@@ -3,6 +3,7 @@
 //! milliseconds and every run is repeatable.
 //!
 //! Not simulated: the hardware watchdog, storage, noise and the capture effect.
+mod battery;
 mod busy;
 mod clock;
 mod compare;

@@ -39,7 +39,7 @@ docs/                the documentation website
 | Scheduled adverts and sensor readings | `periodic.rs` |
 | Send posts to the room's members | `room.rs` |
 | Screen and button | `ui.rs` |
-| Battery and low-voltage sleep | `battery.rs` |
+| Battery, `bat.gate` and low-voltage sleep | `battery.rs` |
 
 `AppContext` in `app/mod.rs` is the state they share: configuration, queues, seen packets, neighbours and counters.
 

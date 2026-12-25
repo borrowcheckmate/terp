@@ -1,5 +1,6 @@
 use super::{
     LoopDetection,
+    battery::BatteryGate,
     busy::GateSettings,
     channel_filter::{ChannelFilter, MAX_AGE_MINUTES},
     delivery::DeliverySettings,
@@ -82,6 +83,7 @@ pub struct AppConfig {
     flood_advert_interval_hours: u32,
     sensor_interval_minutes: u32,
     lowvoltage: LowVoltageConfig,
+    battery_gate: BatteryGate,
     loop_detection: LoopDetection,
     multi_acks: bool,
     advert_limit_drops: bool,
@@ -428,6 +430,7 @@ impl AppConfig {
             flood_advert_interval_hours: stored.flood_advert_interval_hours,
             sensor_interval_minutes: stored.sensor_interval_minutes,
             lowvoltage: stored.lowvoltage,
+            battery_gate: stored.battery_gate,
             loop_detection: stored.loop_detection,
             multi_acks: stored.multi_acks,
             advert_limit_drops: stored.advert_limit_drops,
@@ -684,6 +687,15 @@ impl AppConfig {
             "flood.max.unscoped" => self.flood_max_unscoped_hops = defaults.flood_max_unscoped_hops,
             "flood.max.advert" => self.flood_max_advert_hops = defaults.flood_max_advert_hops,
             "repeat" => self.repeat_enabled = defaults.repeat_enabled,
+            "bat.gate" => self.battery_gate.on = defaults.battery_gate.on,
+            "bat.gate.cut" | "bat.gate.resume" => {
+                let mut next = self.battery_gate;
+                match setting {
+                    "bat.gate.cut" => next.cut_mv = defaults.battery_gate.cut_mv,
+                    _ => next.resume_mv = defaults.battery_gate.resume_mv,
+                }
+                self.set_battery_gate(next)?;
+            }
             "lowvoltage.enabled" => self.lowvoltage.enabled = defaults.lowvoltage.enabled,
             "lowvoltage.sleep" | "lowvoltage.wake" | "lowvoltage.interval" => {
                 let mut next = self.lowvoltage;
@@ -781,6 +793,18 @@ impl AppConfig {
 
     pub fn lowvoltage(&self) -> LowVoltageConfig {
         self.lowvoltage
+    }
+
+    pub fn battery_gate(&self) -> BatteryGate {
+        self.battery_gate
+    }
+
+    pub fn set_battery_gate(&mut self, gate: BatteryGate) -> Result<(), ConfigError> {
+        if !gate.is_valid() {
+            return Err(ConfigError::InvalidBatteryGate);
+        }
+        self.battery_gate = gate;
+        Ok(())
     }
 
     pub fn set_lowvoltage_value(&mut self, key: &str, value: &str) -> Result<(), ConfigError> {
@@ -1276,6 +1300,7 @@ struct StoredAppConfig {
     flood_advert_interval_hours: u32,
     sensor_interval_minutes: u32,
     lowvoltage: LowVoltageConfig,
+    battery_gate: BatteryGate,
     loop_detection: LoopDetection,
     multi_acks: bool,
     advert_limit_drops: bool,
@@ -1348,6 +1373,7 @@ impl StoredAppConfig {
             loop_detection: LoopDetection::default(),
             multi_acks: false,
             advert_limit_drops: true,
+            battery_gate: BatteryGate::default(),
             clock_mesh: true,
             delivery: DeliverySettings::default(),
             tx_preamble: TxPreamble::Official,
@@ -1414,6 +1440,7 @@ impl StoredAppConfig {
             flood_advert_interval_hours: config.flood_advert_interval_hours,
             sensor_interval_minutes: config.sensor_interval_minutes,
             lowvoltage: config.lowvoltage,
+            battery_gate: config.battery_gate,
             loop_detection: config.loop_detection,
             multi_acks: config.multi_acks,
             advert_limit_drops: config.advert_limit_drops,
@@ -1637,6 +1664,9 @@ fn decode_config_layer(
                 };
             }
             "clock.mesh" => config.clock_mesh = parse_on_off(&value)?,
+            "bat.gate" => config.battery_gate.on = parse_on_off(&value)?,
+            "bat.gate.cut" => config.battery_gate.cut_mv = value.parse().ok()?,
+            "bat.gate.resume" => config.battery_gate.resume_mv = value.parse().ok()?,
             "direct.resend" => config.delivery.resend = parse_on_off(&value)?,
             "flood.resend" => config.delivery.resend_floods = parse_on_off(&value)?,
             "flood.skip" => config.delivery.skip = parse_on_off(&value)?,
@@ -1677,6 +1707,9 @@ fn decode_config_layer(
         config.node_name = fit_node_name(&generated_node_name(config.private_key)).ok()?;
     }
     config.lowvoltage.validate().ok()?;
+    if !config.battery_gate.is_valid() {
+        return None;
+    }
     config.radio.validate().ok()?;
     if !(1..=100).contains(&config.duty_cycle_percent) {
         return None;
@@ -1969,6 +2002,16 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
     if config.direct_rate != defaults.direct_rate {
         let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
     }
+    let (gate, default_gate) = (config.battery_gate, defaults.battery_gate);
+    if gate.on != default_gate.on {
+        let _ = writeln!(&mut out, "bat.gate={}", on_off(gate.on));
+    }
+    if gate.cut_mv != default_gate.cut_mv {
+        let _ = writeln!(&mut out, "bat.gate.cut={}", gate.cut_mv);
+    }
+    if gate.resume_mv != default_gate.resume_mv {
+        let _ = writeln!(&mut out, "bat.gate.resume={}", gate.resume_mv);
+    }
     if config.clock_mesh != defaults.clock_mesh {
         let _ = writeln!(&mut out, "clock.mesh={}", on_off(config.clock_mesh));
     }
@@ -2171,6 +2214,13 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     );
     let _ = writeln!(&mut out, "filter.watch={}", filter.watch_list());
     let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
+    let _ = writeln!(&mut out, "bat.gate={}", on_off(config.battery_gate.on));
+    let _ = writeln!(&mut out, "bat.gate.cut={}", config.battery_gate.cut_mv);
+    let _ = writeln!(
+        &mut out,
+        "bat.gate.resume={}",
+        config.battery_gate.resume_mv
+    );
     let _ = writeln!(&mut out, "clock.mesh={}", on_off(config.clock_mesh));
     let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
     let _ = writeln!(
@@ -2288,6 +2338,7 @@ pub enum ConfigError {
     InvalidFloodMaxHops,
     InvalidPathHashMode,
     InvalidTier,
+    InvalidBatteryGate,
     InvalidLowVoltageEnabled,
     InvalidLowVoltageVoltage,
     InvalidLowVoltageInterval,
@@ -2325,6 +2376,7 @@ impl fmt::Display for ConfigError {
             ConfigError::InvalidDutyCycle => f.write_str("invalid duty cycle"),
             ConfigError::InvalidFloodMaxHops => f.write_str("invalid flood max hops"),
             ConfigError::InvalidPathHashMode => f.write_str("invalid path hash mode"),
+            ConfigError::InvalidBatteryGate => f.write_str("expected bat.gate on|off, or bat.gate.cut below bat.gate.resume, both 2000 to 30000 mV"),
             ConfigError::InvalidLowVoltageEnabled => f.write_str("invalid lowvoltage.enabled (expected true or false)"),
             ConfigError::InvalidLowVoltageVoltage => f.write_str("invalid lowvoltage voltage (positive volts with at most one decimal place required; sleep must be lower than wake)"),
             ConfigError::InvalidLowVoltageInterval => f.write_str("invalid lowvoltage interval (expected 60..3600 whole seconds)"),
@@ -3680,6 +3732,13 @@ mod tests {
             hysteresis: 0,
         };
         config.set_clock_mesh(!defaults().clock_mesh);
+        config
+            .set_battery_gate(BatteryGate {
+                on: !defaults().battery_gate.on,
+                cut_mv: 3300,
+                resume_mv: 3500,
+            })
+            .unwrap();
         *config.delivery_mut() = DeliverySettings {
             resend: !defaults().delivery.resend,
             resend_floods: !defaults().delivery.resend_floods,
@@ -3704,6 +3763,9 @@ mod tests {
             "dc.gate",
             "dc.gate.thresh",
             "dc.gate.hyst",
+            "bat.gate",
+            "bat.gate.cut",
+            "bat.gate.resume",
             "clock.mesh",
             "direct.resend",
             "flood.resend",
@@ -3724,6 +3786,10 @@ mod tests {
             "filter.rate=02 5 0",
             "filter.rate=05 auto",
             "dc.gate=1",
+            "bat.gate=1",
+            "bat.gate.cut=1999",
+            "bat.gate.cut=3600",
+            "bat.gate.resume=30001",
             "clock.mesh=1",
             "direct.resend=1",
             "flood.resend=1",
