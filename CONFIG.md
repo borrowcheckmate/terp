@@ -172,6 +172,7 @@ Telnet has the same privilege level as the serial console and requires no additi
 | --- | --- | --- | --- |
 | `set freq <MHz>` | `869.618` | Frequency in MHz | Changes only the frequency. Applies after a reboot. |
 | `set radio.rxgain <state>` | `true` | `true`, `false` | More sensitive reception, for a little more power. Applies after a reboot. |
+| `set radio.rxps <state>` | `off` | `on`, `off` | Lets the radio [sleep between listens](#a-radio-that-sleeps), for a smaller battery or solar panel. Applies after a reboot. |
 | `set radio.fem.rxgain <state>` | `on` | `on`, `off` | Receive amplifier, on boards that have one. Applies after a reboot. |
 | `set radio.fem.txgain <state>` | `on` | `on`, `off` | Transmit amplifier, on boards that have one. Applies after a reboot. |
 | `set radio.preamble <mode>` | `official` | `official`, `short`, `busy` | **Experimental, never run on a board.** The preamble of what this repeater sends: as the official firmware (32 symbols up to spreading factor 8, 16 above), 16 symbols, or 16 only while the repeater is [busy](#when-the-repeater-is-busy). It listens for the official preamble either way. Shorter packets leave more airtime, but official nodes might miss them: the official firmware went from 16 to 32 because 16 was less reliable on weak links. |
@@ -349,6 +350,19 @@ the posts they missed after logging in again. These things differ:
   at most a tenth of the time.
 * Someone can post 60 messages at once, and then one a minute.
 * The room's key follows from the repeater's, so a backup of `prv.key` covers both.
+
+### A radio that sleeps
+
+Listening takes most of the energy of a repeater without Wi-Fi. With `radio.rxps on`, the radio
+sleeps and listens in turns, just often enough to notice the 32 symbols that MeshCore sends before
+every packet. At spreading factor 8 and 62.5 kHz it then listens 42% of the time. By the data sheet
+of the radio, that is less than half of its current; nobody has measured it on Terp.
+
+It is off by default, as the repeater can miss packets that it would hear otherwise: weak ones, and
+those of nodes that send only 16 symbols, such as official firmware older than 1.16 and Terp with
+another `radio.preamble` than `official`. At spreading factor 9 and above all nodes send 16, so there
+the radio never sleeps. A receive amplifier goes on using its part. The Dutch MeshCore firmware has
+the same setting with three levels; this is its level 2.
 
 ### Low voltage
 

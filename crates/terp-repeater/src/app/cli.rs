@@ -1414,6 +1414,11 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .with_config(|config| format!("> {}", config.node_name()))
                 .await
         }
+        "radio.rxps" => {
+            context
+                .with_config(|config| format!("> {}", on_off_text(config.radio().rx_sleep)))
+                .await
+        }
         "radio.rxgain" => {
             context
                 .with_config(|config| format!("> {}", config.radio().rx_boost))
@@ -2172,6 +2177,21 @@ async fn handle_set_command<P: Platform, S: Storage>(
             .await
         {
             Ok(()) => String::from("OK"),
+            Err(error) => format!("Error: {}", error),
+        };
+    }
+    if let Some(value) = config.strip_prefix("radio.rxps ").map(str::trim) {
+        let Some(on) = super::config::parse_on_off(value) else {
+            return String::from("Error, expected on or off");
+        };
+        return match context
+            .update_config(|config| {
+                config.set_rx_sleep(on);
+                Ok(())
+            })
+            .await
+        {
+            Ok(()) => String::from("OK - reboot to apply"),
             Err(error) => format!("Error: {}", error),
         };
     }
@@ -3811,6 +3831,7 @@ mod tests {
             coding_rate: CodingRate::Cr4_6,
             transmit_power_dbm: 14,
             rx_boost: false,
+            rx_sleep: false,
             fem_rx_gain: true,
             fem_tx_gain: true,
         };
