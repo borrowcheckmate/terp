@@ -63,7 +63,7 @@ Other modules in `app/`:
 | `advert_limit.rs` | How often adverts are repeated |
 | `mesh_clock.rs` | The time, from the adverts of others |
 | `channel_filter.rs` | Malformed and old group texts on Public and watched hashtag channels |
-| `direct_limit.rs` | How many flooded direct messages are repeated |
+| `direct_limit.rs` | How many flooded direct messages are repeated: in all, from one entry repeater, and during spam in one conversation |
 | `delivery.rs` | Sending routed packets again, and leaving out floods the neighbours already have |
 | `regions.rs` | Regions and their flood rules |
 | `room.rs`, `room/` | The room server: `handler.rs` answers packets, `members.rs` has who is logged in, `saved.rs` how they are kept in flash, `posts.rs` the last 32 posts |
@@ -77,7 +77,7 @@ Other modules in `app/`:
 
 1. `radio_loop` receives it and puts it in the inbound queue.
 2. `handler_loop` decodes it and answers it if it is for this node, or else for the room. The room has its own key, made from the repeater's private key by a one-way hash, whose first byte differs from the repeater's.
-3. The forwarding rules drop it or accept it: seen before, hop limits, regions, loops, own floods, advert signatures and how often its node advertises. A group text that a public channel's key opens is dropped when it is malformed or, with `filter age`, old; it is then marked as seen, so that its copies count once. New flooded direct messages beyond `filter rate` are dropped and marked the same way. All senders share that limit, but messages with the same first repeater in their path can use at most 40% of it, and those straight from phones 20% while more than 20 of them a minute arrive. It keeps a few times, one for each of the last 16 first repeaters among them: when that part is full again. While the repeater is busy, `dc.gate` drops new floods of other regions than its default one, marked the same way, and `filter rate 02 auto` takes the strict limit.
+3. The forwarding rules drop it or accept it: seen before, hop limits, regions, loops, own floods, advert signatures and how often its node advertises. A group text that a public channel's key opens is dropped when it is malformed or, with `filter age`, old; it is then marked as seen, so that its copies count once. New flooded direct messages beyond `filter rate` are dropped and marked the same way. All senders share that limit, but messages with the same first repeater in their path can use at most 40% of it, and while more than 20 a minute arrive straight from phones, those of conversations (receiver and sender hash) with more than 5 a minute share 20% of it, as do the others once they alone are more than 20 a minute. It keeps a few times, among them one for each of the last 16 first repeaters (when that part is full again) and of the last 16 conversations (how fast it sends). While the repeater is busy, `dc.gate` drops new floods of other regions than its default one, marked the same way, and `filter rate 02 auto` takes the strict limit.
 
 Busy is the share of the last minute that the repeater transmitted, with what those two held back because it was busy, in six bins of 10 seconds: busy above `dc.gate.thresh`, quiet again below it minus `dc.gate.hyst`. The airtime it heard is shown, but doesn't count.
 4. An accepted packet goes into the outbound queue with a random delay. For a flood that is up to 2.5 times its airtime, and less with a higher `tier`.

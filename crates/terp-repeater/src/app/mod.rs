@@ -2047,21 +2047,24 @@ async fn prepare_flood_forward<P: Platform, S: Storage>(
             return ForwardDecision::Drop("malformed or old group text");
         }
     }
-    if let Payload::TextMessage(_) = &packet.payload
+    if let Payload::TextMessage(text) = &packet.payload
         && !context.is_seen_or_pending(signature)
     {
+        let conversation = [text.destination_hash, text.source_hash];
         let limit = context.with_config(|config| config.direct_rate()).await;
         let entry = packet
             .normal_path()
             .and_then(|path| path.first_hash()?.first().copied());
         let allowed = if dry {
             let mut copy = context.direct_limiter.borrow().clone();
-            copy.allows(entry, limit.rate(busy), now_ms)
+            copy.allows(conversation, entry, limit.rate(busy), now_ms)
         } else {
-            context
-                .direct_limiter
-                .borrow_mut()
-                .allows(entry, limit.rate(busy), now_ms)
+            context.direct_limiter.borrow_mut().allows(
+                conversation,
+                entry,
+                limit.rate(busy),
+                now_ms,
+            )
         };
         if !allowed {
             if dry {

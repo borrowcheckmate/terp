@@ -2,8 +2,9 @@
 //! `filter rate 02` in the Dutch MeshCore firmware. A phone floods a direct
 //! message only while it has no route to the receiver, so honest ones are rare,
 //! and a repeater can't read them to tell them apart. All senders share the limit,
-//! but what entered the mesh at one repeater can only use part of it, and what this
-//! repeater hears straight from phones even less once that is more than people send.
+//! but what entered the mesh at one repeater can only use part of it. Once this
+//! repeater hears more straight from phones than people send, conversations that
+//! send fast share a smaller part, and so do the others if they are too many too.
 
 use alloc::{format, string::String, vec::Vec};
 
@@ -99,60 +100,112 @@ const ENTRY_PERCENT: u32 = 40;
 /// More new messages a minute than this straight from phones is spam. One phone
 /// or a few send at most that many, and lose nothing.
 const HEARD_PER_MINUTE: u64 = 20;
-/// Percentage of the limit for messages straight from phones during such spam.
+/// Percentage of the limit for what counts as spam straight from phones.
 const HEARD_PERCENT: u32 = 20;
-/// Paths can be made up, so there is no end to the entries.
-const MAX_ENTRIES: usize = 16;
+/// A conversation with more new messages a minute than this gets that part during
+/// such spam. Not a part of the limit: a busy repeater's part is one a minute.
+const CONVERSATION_PER_MINUTE: u64 = 5;
+/// Paths and hashes can be made up, so there is no end to them.
+const MAX_KEPT: usize = 16;
 
-/// The limit, for all messages and for each repeater where they entered.
+/// The hashes of the receiver and the sender, one byte each.
+pub type Conversation = [u8; 2];
+
+/// The limit, for all messages and for each repeater where they entered, and
+/// which of those straight from phones count as spam.
 #[derive(Clone, Debug, Default)]
 pub struct DirectLimiter {
     all: Allowance,
-    /// The first byte of the entry repeater's hash.
-    entries: Vec<(u8, Allowance)>,
-    /// How fast messages come straight from phones, and their part during spam.
+    /// By the first byte of the entry repeater's hash.
+    entries: Parts<u8, Allowance>,
+    /// How fast messages come straight from phones.
     heard: Arrivals,
+    conversations: Parts<Conversation, Arrivals>,
+    /// The same for the conversations that are not fast. Spam with ever new
+    /// hashes counts here.
+    slow: Arrivals,
+    /// The part of the limit that spam gets.
     heard_part: Allowance,
 }
 
 impl DirectLimiter {
     /// Whether a new message may pass, and if so, takes it from the allowance.
     /// `entry` is the first repeater of its path, none if this is the first.
-    pub fn allows(&mut self, entry: Option<u8>, rate: DirectRate, now_ms: u64) -> bool {
-        let Some(entry) = entry.filter(|_| rate.limit > 0) else {
-            if !self.heard.too_many(now_ms) || rate.limit == 0 {
-                return self.all.allows(rate, now_ms);
-            }
-            let mut part = self.heard_part.clone();
-            let allowed =
-                part.allows(rate.part(HEARD_PERCENT), now_ms) && self.all.allows(rate, now_ms);
-            if allowed {
-                self.heard_part = part;
-            }
-            return allowed;
+    pub fn allows(
+        &mut self,
+        conversation: Conversation,
+        entry: Option<u8>,
+        rate: DirectRate,
+        now_ms: u64,
+    ) -> bool {
+        if rate.limit == 0 {
+            return true;
+        }
+        let Some(entry) = entry else {
+            return self.allows_heard(conversation, rate, now_ms);
         };
-        let part = rate.part(ENTRY_PERCENT);
-        let found = self.entries.iter().position(|(key, _)| *key == entry);
-        let mut own = found.map_or_else(Allowance::default, |index| self.entries[index].1.clone());
-        if !own.allows(part, now_ms) || !self.all.allows(rate, now_ms) {
+        let mut own = self.entries.get(entry);
+        if !own.allows(rate.part(ENTRY_PERCENT), now_ms) || !self.all.allows(rate, now_ms) {
             return false;
         }
-        // The one that used least makes room.
-        let index = found.or_else(|| {
-            (self.entries.len() == MAX_ENTRIES)
-                .then(|| (0..MAX_ENTRIES).min_by_key(|&index| self.entries[index].1.full_at_ms))?
-        });
-        match index {
-            Some(index) => self.entries[index] = (entry, own),
-            None => self.entries.push((entry, own)),
-        }
+        self.entries.keep(entry, own);
         true
+    }
+
+    fn allows_heard(&mut self, conversation: Conversation, rate: DirectRate, now_ms: u64) -> bool {
+        let spam = self.heard.too_many(HEARD_PER_MINUTE, now_ms);
+        let mut own = self.conversations.get(conversation);
+        let fast = own.too_many(CONVERSATION_PER_MINUTE, now_ms);
+        self.conversations.keep(conversation, own);
+        let crowded = fast || self.slow.too_many(HEARD_PER_MINUTE, now_ms);
+        // Fast ones take from the part before the spam is noticed too, so that
+        // they don't get a fresh burst of it then.
+        let mut part = self.heard_part.clone();
+        let room = !crowded || part.allows(rate.part(HEARD_PERCENT), now_ms);
+        if spam && !room || !self.all.allows(rate, now_ms) {
+            return false;
+        }
+        self.heard_part = part;
+        true
+    }
+}
+
+/// What is kept for each of the last few of something.
+#[derive(Clone, Debug)]
+struct Parts<K, V>(Vec<(K, V)>);
+
+impl<K, V> Default for Parts<K, V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K: Copy + PartialEq, V: Clone + Default + Ord> Parts<K, V> {
+    fn get(&self, key: K) -> V {
+        let found = self.0.iter().find(|(kept, _)| *kept == key);
+        found.map_or_else(V::default, |(_, value)| value.clone())
+    }
+
+    /// The one that used least makes room.
+    fn keep(&mut self, key: K, value: V) {
+        let index = self
+            .0
+            .iter()
+            .position(|(kept, _)| *kept == key)
+            .or_else(|| {
+                (self.0.len() == MAX_KEPT)
+                    .then(|| (0..MAX_KEPT).min_by_key(|&index| &self.0[index].1))?
+            });
+        match index {
+            Some(index) => self.0[index] = (key, value),
+            None => self.0.push((key, value)),
+        }
     }
 }
 
 /// A generic cell rate algorithm: a burst of `limit`, then one message every
 /// `seconds / limit`. It keeps one time, so its memory never grows.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Allowance {
     /// When the allowance is full again.
     full_at_ms: u64,
@@ -176,19 +229,19 @@ impl Allowance {
     }
 }
 
-/// Counts what arrives, passed on or not, as a bucket that leaks
-/// `HEARD_PER_MINUTE`: too many is more than a minute's worth.
-#[derive(Clone, Debug, Default)]
+/// Counts what arrives, passed on or not, as a bucket that leaks a number a
+/// minute: too many is more than a minute's worth.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Arrivals {
     empty_at_ms: u64,
 }
 
 impl Arrivals {
-    fn too_many(&mut self, now_ms: u64) -> bool {
+    fn too_many(&mut self, per_minute: u64, now_ms: u64) -> bool {
         self.empty_at_ms = self
             .empty_at_ms
             .max(now_ms)
-            .saturating_add(60_000 / HEARD_PER_MINUTE)
+            .saturating_add(60_000 / per_minute)
             // So that it ends within half a minute after the spam.
             .min(now_ms.saturating_add(90_000));
         self.empty_at_ms - now_ms > 60_000
@@ -205,9 +258,10 @@ mod tests {
     };
 
     fn passed(limiter: &mut DirectLimiter, rate: DirectRate, times_ms: &[u64]) -> usize {
-        times_ms
-            .iter()
-            .filter(|now| limiter.allows(None, rate, **now))
+        // Each in a conversation of its own.
+        (0u16..)
+            .zip(times_ms)
+            .filter(|(id, now)| limiter.allows(id.to_le_bytes(), None, rate, **now))
             .count()
     }
 
@@ -217,9 +271,9 @@ mod tests {
         let start = 1_000_000;
         assert_eq!(passed(&mut limiter, FIVE_A_MINUTE, &[start; 8]), 5);
         // One comes back every 12 seconds.
-        assert!(!limiter.allows(None, FIVE_A_MINUTE, start + 11_999));
-        assert!(limiter.allows(None, FIVE_A_MINUTE, start + 12_000));
-        assert!(!limiter.allows(None, FIVE_A_MINUTE, start + 12_000));
+        assert!(!limiter.allows([0, 0], None, FIVE_A_MINUTE, start + 11_999));
+        assert!(limiter.allows([0, 0], None, FIVE_A_MINUTE, start + 12_000));
+        assert!(!limiter.allows([0, 0], None, FIVE_A_MINUTE, start + 12_000));
         // A steady flood gets 5 a minute through, however fast it is:
         let flood: Vec<u64> = (0..6_000).map(|i| start + 100_000 + i * 100).collect();
         // The burst, then one at 12 s, 24 s, ... up to 588 s.
@@ -238,7 +292,7 @@ mod tests {
         let mut limiter = DirectLimiter::default();
         let mut from = |entry, times| {
             (0..times)
-                .filter(|_| limiter.allows(entry, FIVE_A_MINUTE, 0))
+                .filter(|_| limiter.allows([0, 0], entry, FIVE_A_MINUTE, 0))
                 .count()
         };
         assert_eq!(from(Some(1), 100), 2);
@@ -249,13 +303,13 @@ mod tests {
             (3..=255).map(|entry| from(Some(entry), 1)).sum::<usize>(),
             1
         );
-        assert!(limiter.allows(Some(1), FIVE_A_MINUTE, 60_000));
+        assert!(limiter.allows([0, 0], Some(1), FIVE_A_MINUTE, 60_000));
         // Even the lowest limit lets one through.
         let one = DirectRate {
             limit: 1,
             seconds: 60,
         };
-        assert!(DirectLimiter::default().allows(Some(1), one, 0));
+        assert!(DirectLimiter::default().allows([0, 0], Some(1), one, 0));
     }
 
     #[test]
@@ -268,11 +322,35 @@ mod tests {
         let mut limiter = DirectLimiter::default();
         let through = passed(&mut limiter, QUIET, &every(1_000, 600));
         assert!((60..=80).contains(&through), "{through}");
+        assert_eq!(limiter.conversations.0.len(), MAX_KEPT);
         // Messages from elsewhere still have their own part.
-        assert!(limiter.allows(Some(1), QUIET, 600_000));
+        assert!(limiter.allows([0, 0], Some(1), QUIET, 600_000));
         // It ends within half a minute after the spam.
-        assert!(limiter.heard.too_many(600_000));
-        assert!(!limiter.heard.too_many(633_000));
+        assert!(limiter.heard.too_many(HEARD_PER_MINUTE, 600_000));
+        assert!(!limiter.heard.too_many(HEARD_PER_MINUTE, 633_000));
+    }
+
+    #[test]
+    fn a_phone_that_fills_one_conversation_leaves_room_for_the_others() {
+        let mut limiter = DirectLimiter::default();
+        let (mut spam, mut others) = (0, 0);
+        // One a second in one conversation, next to one every 20 seconds.
+        for second in 0..600u64 {
+            let now_ms = second * 1000;
+            spam += u32::from(limiter.allows([1, 1], None, QUIET, now_ms));
+            if second % 20 == 10 {
+                others += u32::from(limiter.allows([2, second as u8], None, QUIET, now_ms));
+            }
+        }
+        // The start passes, and then 4 a minute.
+        assert!((50..=70).contains(&spam), "{spam}");
+        assert!(others >= 28, "{others} of 30");
+    }
+
+    #[test]
+    fn a_lively_conversation_without_spam_loses_nothing() {
+        let mut limiter = DirectLimiter::default();
+        assert!((0..150u64).all(|i| limiter.allows([1, 1], None, QUIET, i * 4_000)));
     }
 
     #[test]
@@ -283,14 +361,14 @@ mod tests {
             seconds: 60,
         };
         for _ in 0..3 {
-            assert!(limiter.allows(Some(0), many, 0));
+            assert!(limiter.allows([0, 0], Some(0), many, 0));
         }
         for entry in 1..=255 {
-            assert!(limiter.allows(Some(entry), many, 0));
+            assert!(limiter.allows([0, 0], Some(entry), many, 0));
         }
-        assert_eq!(limiter.entries.len(), MAX_ENTRIES);
+        assert_eq!(limiter.entries.0.len(), MAX_KEPT);
         // The one that used most is still known.
-        assert!(limiter.entries.iter().any(|(entry, _)| *entry == 0));
+        assert!(limiter.entries.0.iter().any(|(entry, _)| *entry == 0));
     }
 
     #[test]
@@ -301,7 +379,7 @@ mod tests {
             seconds: 60,
         };
         assert_eq!(passed(&mut limiter, off, &[0; 1000]), 1000);
-        assert!((0..1000).all(|_| limiter.allows(Some(1), off, 0)));
+        assert!((0..1000).all(|_| limiter.allows([0, 0], Some(1), off, 0)));
         // More than a thousand a second costs nothing each, and never overflows.
         let many = DirectRate {
             limit: u16::MAX,
