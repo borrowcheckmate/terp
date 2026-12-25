@@ -61,8 +61,8 @@ jobs:
           mkdir "$RUNNER_TEMP/book/firmware"
           cd "$RUNNER_TEMP/book/firmware"
           version="$(gh release view development --json name --jq '.name | split(" ") | last')"
-          gh release download development --pattern "terp-*-$version*"
-          jq -n --arg version "$version" '{$version, files: $ARGS.positional}' --args terp-* > index.json
+          gh release download development --pattern "terp-*-$version*" --pattern terp-licences.txt
+          jq -n --arg version "$version" '{$version, files: $ARGS.positional}' --args terp-*-"$version"* > index.json
 
       - name: Upload
         uses: actions/upload-pages-artifact@v4

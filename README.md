@@ -17,8 +17,8 @@ official firmware on one, and works together with the official MeshCore firmware
 [Problems](docs/src/problems.md)
 
 > [!WARNING]
-> Terp has no finished release yet. Of the boards only the RAK4631 has run it on a real mesh, for
-> 31 hours in a row. Keep a USB cable at hand.
+> Terp is new. Of the boards only the RAK4631 has run it on a real mesh, for 31 hours in a row.
+> Keep a USB cable at hand.
 
 ## What makes it different
 
@@ -128,7 +128,8 @@ You can manage it from the MeshCore app, over USB, and on Heltec boards over Tel
 Terp started as a fork of MCRS, which Neil Alexander wrote, in
 [neilalexander/mcrs](https://github.com/neilalexander/mcrs). Most of the code is still his. Terp is
 its own project now. General fixes are offered to the original, and its changes are merged in here.
-Versions up to 0.3.2 call themselves MCRS.
+Terp counts its own versions from 0.1.0. Firmware that calls itself MCRS is older, also with a
+higher number.
 
 Besides the points above, Terp adds to MCRS v0.3.2:
 

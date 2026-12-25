@@ -36,6 +36,7 @@ Building firmware also needs:
 | `cargo xtask build heltec-v3` | Firmware for a Heltec board in `dist`; also `heltec-v4` and `heltec-wsl3`. Needs the `esp` toolchain and `espflash` |
 | `cargo xtask build <board> --profile uk.conf` | The same with a profile from `profiles/` |
 | `cargo xtask app` | The desktop app for this system as one file in `dist` |
+| `cargo xtask licences` | The licence texts of what is in the firmware, as `terp-licences.txt` in `dist` |
 | `cargo xtask` | Every other task |
 | `node --test tools/*.test.mjs` | Tests of the web pages; they make their images with `cargo xtask`, and need `unzip` |
 | `cd crates/terp-cli && cargo test --locked` | Tests of `terp`, which has its own workspace |
@@ -116,7 +117,7 @@ cargo +nightly fuzz run protocol_payloads
 
 ## Upstream
 
-Terp started as a fork of [neilalexander/mcrs](https://github.com/neilalexander/mcrs) and is its own project now, with its own layout and names. `main` mirrors upstream. Never commit to it.
+Terp started as a fork of [neilalexander/mcrs](https://github.com/neilalexander/mcrs) and is its own project now, with its own layout and names. `main` mirrors upstream. Never commit to it. Fetch upstream with `--no-tags`: its version tags have the same names as ours.
 
 - Take in upstream changes with a merge commit, not a squash: `git merge main` on a branch from `develop`. Git follows the moved folders; check the result with the tests and the simulated mesh.
 - Offer small, general fixes upstream, on a branch from `main`.
@@ -131,7 +132,7 @@ Short and concrete: what changed, why, how it is tested. Link the issue with `Cl
 
 ## Releases
 
-The owner pushes a tag such as `v0.4.0` on `develop`. When its images are built, `release.yml` makes a draft release with them and `SHA256SUMS`. Check the notes and publish it by hand.
+Raise `version` in `crates/terp-repeater`, `terp-nrf52840` and `terp-esp32`, with their lock files. The owner pushes a tag such as `v0.1.0` on `develop`. When its images are built, `release.yml` makes a draft release with them, `terp-licences.txt` and `SHA256SUMS`. Check the notes and publish it by hand.
 
 ## Issues
 

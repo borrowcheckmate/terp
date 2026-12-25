@@ -5,6 +5,7 @@
 mod app;
 mod compare;
 mod images;
+mod licences;
 mod nl;
 
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ Usage: cargo xtask <command>
                         looked up in profiles/
   flash <heltec board>  Builds and installs over USB with espflash
   app                   The desktop app for this system as one file in dist/
+  licences              The licence texts of what is in the firmware, in dist/
   version               The version the files are named with
   uf2 <base> <in.bin> <out.uf2>
   dfu-package <in.bin> <out.zip>
@@ -54,6 +56,7 @@ fn main() -> ExitCode {
         ["build", board, rest @ ..] => build(board, rest),
         ["flash", board] => flash(board),
         ["app"] => app::package(),
+        ["licences"] => licences::collect(),
         ["version"] => {
             println!("{}", version());
             Ok(())

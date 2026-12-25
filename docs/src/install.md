@@ -4,9 +4,9 @@
 
 ## Get the firmware
 
-Terp has no finished releases yet, only a [development build](https://github.com/borrowcheckmate/terp/releases/tag/development) of the newest code. Download the file for your board there.
+Download the file for your board from the newest [release](https://github.com/borrowcheckmate/terp/releases). The [development build](https://github.com/borrowcheckmate/terp/releases/tag/development) there has the newest code, and is made again after every change.
 
-To put your name, password and regions in the file before you install it, use the [setup page](setup.md): pick your device there, and it gets the firmware itself. In Chrome or Edge on a computer it can also install the `-merged.bin` and `-dfu-ota.zip` files over USB.
+To put your name, password and regions in the file before you install it, use the [setup page](setup.md): pick your device there, and it gets the newest development build itself. In Chrome or Edge on a computer it can also install the `-merged.bin` and `-dfu-ota.zip` files over USB.
 
 | File | Use |
 | --- | --- |
@@ -14,6 +14,7 @@ To put your name, password and regions in the file before you install it, use th
 | `…-upgrade.bin` | Update one of those over Wi-Fi, from the [setup page](setup.md) or the repeater's own page, or [switch from the official firmware](switch.md#through-the-official-update-page) over Wi-Fi |
 | `….uf2` | Install or update an nRF board over USB: RAK4631, Solar P1 and P1 Pro, XIAO nRF52840, T096 |
 | `…-dfu-ota.zip` | Install or update an nRF board over USB from the [setup page](setup.md), or update it over Bluetooth |
+| `terp-licences.txt` | The licences of the software in these files |
 
 Use only the file for your own board.
 

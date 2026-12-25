@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "terp-nrf52840"
-version = "0.3.2"
+version = "0.1.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "terp-repeater"
-version = "0.3.2"
+version = "0.1.0"
 dependencies = [
  "aes",
  "curve25519-dalek",
