@@ -395,6 +395,7 @@ async fn ntp_loop(
                     unix_seconds.max(current.saturating_sub(NTP_MAX_BACKWARD_STEP_SECONDS))
                 };
                 context.platform.set_wall_clock(adjusted);
+                context.clock_was_set();
                 info!("NTP: synchronized unix={}", adjusted);
                 NTP_REFRESH_SECONDS
             }

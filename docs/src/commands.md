@@ -13,7 +13,7 @@ Run these over USB or Telnet, or log in from the MeshCore app with the admin pas
 | `advert` | Announces itself to the whole mesh |
 | `advert.zerohop` | Announces itself only to who hears it directly |
 | `room.post <text>` | Posts in the [room](settings.md#room-server) on this board, as the room itself |
-| `clock` | Current time, in seconds since 1970 |
+| `clock` | Current time, in seconds since 1970, and whether it comes from the [mesh](settings.md#device) |
 | `clock sync` | Takes over the time of the app. Only works from the app, and only forward |
 | `export config` | Shows the settings without secrets, only over USB or Telnet. `export config all` includes the secrets |
 | `reboot` | Restarts |

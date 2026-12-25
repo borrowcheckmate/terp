@@ -10,6 +10,7 @@ mod delivery;
 mod direct_limit;
 pub mod discovery;
 pub mod identity;
+mod mesh_clock;
 
 #[cfg(feature = "mqtt")]
 pub mod mqtt;
@@ -161,6 +162,7 @@ pub struct AppContext<P, S> {
     pending_forwards: RefCell<Vec<[u8; 8]>>,
     pending_discover: RefCell<Option<PendingDiscover>>,
     advert_limiter: RefCell<advert_limit::AdvertLimiter>,
+    mesh_clock: RefCell<mesh_clock::MeshClock>,
     channel_refused: Cell<channel_filter::Refused>,
     direct_limiter: RefCell<direct_limit::DirectLimiter>,
     busy: RefCell<busy::Busy>,
@@ -222,6 +224,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             )),
             pending_discover: RefCell::new(None),
             advert_limiter: RefCell::new(advert_limit::AdvertLimiter::new()),
+            mesh_clock: RefCell::new(mesh_clock::MeshClock::new()),
             channel_refused: Cell::new(channel_filter::Refused::default()),
             direct_limiter: RefCell::new(direct_limit::DirectLimiter::default()),
             busy: RefCell::new(busy::Busy::default()),
@@ -1392,6 +1395,7 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
             protocol_log::log_packet(&protocol_packet, region.as_deref());
             let node_hash = context.node_hash().await;
             context.update_waiting(&protocol_packet, &node_hash).await;
+            mesh_clock::observe(context, &protocol_packet).await;
             context
                 .observe_neighbour_packet(
                     &protocol_packet,

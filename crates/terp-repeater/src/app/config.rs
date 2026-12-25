@@ -85,6 +85,7 @@ pub struct AppConfig {
     loop_detection: LoopDetection,
     multi_acks: bool,
     advert_limit_drops: bool,
+    clock_mesh: bool,
     delivery: DeliverySettings,
     tx_preamble: TxPreamble,
     channel_filter: ChannelFilter,
@@ -430,6 +431,7 @@ impl AppConfig {
             loop_detection: stored.loop_detection,
             multi_acks: stored.multi_acks,
             advert_limit_drops: stored.advert_limit_drops,
+            clock_mesh: stored.clock_mesh,
             delivery: stored.delivery,
             tx_preamble: stored.tx_preamble,
             channel_filter: stored.channel_filter,
@@ -701,6 +703,7 @@ impl AppConfig {
             "loop.detect" => self.loop_detection = defaults.loop_detection,
             "multi.acks" => self.multi_acks = defaults.multi_acks,
             "advert.limit" => self.advert_limit_drops = defaults.advert_limit_drops,
+            "clock.mesh" => self.clock_mesh = defaults.clock_mesh,
             "direct.resend" => self.delivery.resend = defaults.delivery.resend,
             "flood.resend" => self.delivery.resend_floods = defaults.delivery.resend_floods,
             "flood.skip" => self.delivery.skip = defaults.delivery.skip,
@@ -841,6 +844,15 @@ impl AppConfig {
     }
 
     /// Whether the advert limit drops what it refuses, or only counts it.
+    /// Whether the clock may take its time from the mesh.
+    pub fn clock_mesh(&self) -> bool {
+        self.clock_mesh
+    }
+
+    pub fn set_clock_mesh(&mut self, on: bool) {
+        self.clock_mesh = on;
+    }
+
     pub fn advert_limit_drops(&self) -> bool {
         self.advert_limit_drops
     }
@@ -1267,6 +1279,7 @@ struct StoredAppConfig {
     loop_detection: LoopDetection,
     multi_acks: bool,
     advert_limit_drops: bool,
+    clock_mesh: bool,
     delivery: DeliverySettings,
     tx_preamble: TxPreamble,
     channel_filter: ChannelFilter,
@@ -1335,6 +1348,7 @@ impl StoredAppConfig {
             loop_detection: LoopDetection::default(),
             multi_acks: false,
             advert_limit_drops: true,
+            clock_mesh: true,
             delivery: DeliverySettings::default(),
             tx_preamble: TxPreamble::Official,
             channel_filter: ChannelFilter::new(false, 0),
@@ -1403,6 +1417,7 @@ impl StoredAppConfig {
             loop_detection: config.loop_detection,
             multi_acks: config.multi_acks,
             advert_limit_drops: config.advert_limit_drops,
+            clock_mesh: config.clock_mesh,
             delivery: config.delivery,
             tx_preamble: config.tx_preamble,
             channel_filter: config.channel_filter.clone(),
@@ -1621,6 +1636,7 @@ fn decode_config_layer(
                     _ => return None,
                 };
             }
+            "clock.mesh" => config.clock_mesh = parse_on_off(&value)?,
             "direct.resend" => config.delivery.resend = parse_on_off(&value)?,
             "flood.resend" => config.delivery.resend_floods = parse_on_off(&value)?,
             "flood.skip" => config.delivery.skip = parse_on_off(&value)?,
@@ -1953,6 +1969,9 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
     if config.direct_rate != defaults.direct_rate {
         let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
     }
+    if config.clock_mesh != defaults.clock_mesh {
+        let _ = writeln!(&mut out, "clock.mesh={}", on_off(config.clock_mesh));
+    }
     if config.delivery.resend != defaults.delivery.resend {
         let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
     }
@@ -2152,6 +2171,7 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
     );
     let _ = writeln!(&mut out, "filter.watch={}", filter.watch_list());
     let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
+    let _ = writeln!(&mut out, "clock.mesh={}", on_off(config.clock_mesh));
     let _ = writeln!(&mut out, "direct.resend={}", on_off(config.delivery.resend));
     let _ = writeln!(
         &mut out,
@@ -3659,6 +3679,7 @@ mod tests {
             threshold: 9,
             hysteresis: 0,
         };
+        config.set_clock_mesh(!defaults().clock_mesh);
         *config.delivery_mut() = DeliverySettings {
             resend: !defaults().delivery.resend,
             resend_floods: !defaults().delivery.resend_floods,
@@ -3683,6 +3704,7 @@ mod tests {
             "dc.gate",
             "dc.gate.thresh",
             "dc.gate.hyst",
+            "clock.mesh",
             "direct.resend",
             "flood.resend",
             "flood.skip",
@@ -3702,6 +3724,7 @@ mod tests {
             "filter.rate=02 5 0",
             "filter.rate=05 auto",
             "dc.gate=1",
+            "clock.mesh=1",
             "direct.resend=1",
             "flood.resend=1",
             "flood.skip=yes",
