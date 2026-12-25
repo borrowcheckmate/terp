@@ -144,15 +144,6 @@ for the workflow and [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is laid
 Codex helped to write some, but not all, of the original code. Thanks to the
 [coreprotocol.org](https://coreprotocol.org) team, whose documentation made this possible.
 
-## Stars
-
-<a href="https://www.star-history.com/#borrowcheckmate/terp&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=borrowcheckmate/terp&type=Date&theme=dark">
-    <img src="https://api.star-history.com/svg?repos=borrowcheckmate/terp&type=Date" width="640" alt="Line chart of the GitHub stars of Terp over time">
-  </picture>
-</a>
-
 ## Licence
 
 MIT. Copyright © 2026 Neil Alexander, who wrote [MCRS](https://github.com/neilalexander/mcrs), and
