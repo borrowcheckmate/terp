@@ -24,6 +24,9 @@ repeaters and the MeshCore apps.
 * **Spam doesn't take over.** Terp doesn't pass on old messages that someone recorded and sends
   again, junk on the Public channel, or endless adverts of one node. Under such spam nearly all
   real messages still arrive, against a third to two thirds with the official firmware.
+* **A room server on the same board.** Your repeater can also keep a group's messages for those who
+  were away. With the official firmware that takes a second device. It keeps its posts when it
+  restarts, and is off until you [turn it on](CONFIG.md#room-server).
 * **Updates without a ladder.** The `terp` tool reads your repeater over the mesh, sends new
   firmware over Bluetooth, and checks that the key and settings are still the same. For the
   boards with an nRF chip.
@@ -35,8 +38,7 @@ repeaters and the MeshCore apps.
 
 The percentages come from that simulation, not from radios.
 
-It can also run a [room server](CONFIG.md#room-server) on the same board, and Heltec boards offer
-Telnet and MQTT over Wi-Fi. The defaults fit the Dutch mesh;
+Heltec boards also offer Telnet and MQTT over Wi-Fi. The defaults fit the Dutch mesh;
 [elsewhere you change them](CONFIG.md#another-country-or-mesh).
 
 ## Next to the official firmware
