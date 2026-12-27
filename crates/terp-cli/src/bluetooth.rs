@@ -95,6 +95,18 @@ pub fn pick(addresses: &[String], mac: Option<&str>) -> Result<Option<usize>, St
     }
 }
 
+/// Whether there is a companion radio. Fails with their names when there are more.
+fn only(names: &[&str]) -> Result<bool, String> {
+    match names {
+        [] => Ok(false),
+        [_] => Ok(true),
+        many => Err(format!(
+            "More than one companion radio is near: {}. Choose one with --ble <name>.",
+            many.join(", ")
+        )),
+    }
+}
+
 fn uuid(text: &str) -> Uuid {
     Uuid::from_str(text).expect("a valid UUID")
 }
@@ -272,13 +284,15 @@ impl Radio {
 
     /// Connects to a companion radio: the one nearby, or the one with `name`.
     pub fn companion(&self, name: Option<&str>) -> Result<CompanionLink, String> {
-        let service = uuid(UART);
-        let advert = self.find(
-            |a| a.services.contains(&service) && name.is_none_or(|n| a.name == n || a.address == n),
-            None,
-            "companion radio",
-        )?;
-        self.link(&advert)
+        for _ in 0..SCANS {
+            let mut found = self.companions()?;
+            found.retain(|a| name.is_none_or(|n| a.name == n || a.address == n));
+            let names: Vec<&str> = found.iter().map(|a| a.name.as_str()).collect();
+            if only(&names)? {
+                return self.link(&found[0]);
+            }
+        }
+        Err("Found no companion radio over Bluetooth. Turn it on, bring it near, and disconnect the MeshCore app.".into())
     }
 
     /// Connects to a companion radio that was found.
@@ -505,6 +519,15 @@ mod tests {
         );
         assert!(is_hand_over("RAK4631_OTA"));
         assert!(!is_bootloader("NL-TEST-01", false));
+    }
+
+    #[test]
+    fn two_companions_are_named() {
+        assert_eq!(only(&[]), Ok(false));
+        assert_eq!(only(&["MeshCore-A"]), Ok(true));
+        let error = only(&["MeshCore-A", "MeshCore-B"]).unwrap_err();
+        assert!(error.contains("MeshCore-A, MeshCore-B"), "{error}");
+        assert!(error.contains("--ble"), "{error}");
     }
 
     #[test]
