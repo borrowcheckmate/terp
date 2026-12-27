@@ -1,0 +1,20 @@
+using "./nrf52840.repl"
+
+uart0: UART.NRF52840_UART @ sysbus 0x40002000
+    easyDMA: true
+    -> nvic@2
+
+i2c: Terp.NordicEmptyBus @ sysbus 0x40003000
+    IRQ -> nvic@3
+
+spi: SPI.NRF52840_SPI @ sysbus 0x40004000
+    easyDMA: true
+    -> nvic@4
+
+radio: Terp.VirtualSx1262 @ spi
+    Dio1 -> gpio1@15
+    Busy -> gpio1@14
+
+gpio1:
+    10 -> radio@0
+    6 -> radio@1

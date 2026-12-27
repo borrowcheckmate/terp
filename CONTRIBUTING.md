@@ -35,6 +35,7 @@ Building firmware also needs:
 | `cargo xtask build solar-p1` | Firmware for an nRF52840 board in `dist`: `.elf`, `.uf2` and `-dfu-ota.zip`; also `rak4631`, `xiao-nrf52840` and `heltec-t096` |
 | `cargo xtask build heltec-v3` | Firmware for a Heltec board in `dist`; also `heltec-v4` and `heltec-wsl3`. Needs the `esp` toolchain and `espflash` |
 | `cargo xtask build <board> --profile uk.conf` | The same with a profile from `profiles/` |
+| `cargo xtask emulate dist/terp-rak4631-*.uf2` | Runs that file on an emulated board and checks it, in about 15 seconds; also for `solar-p1`. Needs [Renode](https://github.com/renode/renode/releases) 1.17.1, at `RENODE` when it isn't in the path, and a C++ compiler |
 | `cargo xtask app` | The desktop app for this system as one file in `dist` |
 | `cargo xtask licences` | The licence texts of what is in the firmware, as `terp-licences.txt` in `dist` |
 | `cargo xtask` | Every other task |
@@ -83,7 +84,7 @@ Everything else is updated by hand when the results change: the other tables in 
 
 The pages are in `docs/src/`; the settings page is `CONFIG.md`. With [mdBook](https://rust-lang.github.io/mdBook/) installed, `mdbook serve docs --open` shows them while you write. A test fails when a setting is not in `CONFIG.md` or a link between pages is broken.
 
-The simulation does not model noise, varying signal strength, the capture effect, storage or the hardware watchdog, and it counts every collision as a loss. Use it to compare changes, not to predict a real mesh. Changes to radio, sleep, storage or updates also need a test on a board; say in the PR which board you used, or that it is untested on hardware.
+The simulation does not model noise, varying signal strength, the capture effect, storage or the hardware watchdog, and it counts every collision as a loss. Use it to compare changes, not to predict a real mesh. Changes to radio, sleep, storage or updates also need a scenario on the emulated board, in `crates/xtask/src/emulate.rs`. It runs the finished firmware on a model of the chip, so it doesn't show range, power use, faults of a board or an update by the bootloader. For those, test on a board, and say in the PR which one you used, or that it is untested on hardware.
 
 ## File size
 

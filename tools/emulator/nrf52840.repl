@@ -1,0 +1,61 @@
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4f"
+    PerformanceInMips: 64
+    nvic: nvic
+
+flash: Memory.MappedMemory @ sysbus 0x0
+    size: 0x100000
+
+information: Memory.MappedMemory @ sysbus 0x10000000
+    size: 0x2000
+
+ram: Memory.MappedMemory @ { sysbus 0x800000; sysbus 0x20000000 }
+    size: 0x40000
+
+power: Terp.NordicPower @ sysbus 0x40000000
+    IRQ -> nvic@0
+
+gpiote: Terp.NordicPinEvents @ sysbus 0x40006000
+    port0: gpio0
+    port1: gpio1
+    IRQ -> nvic@6
+
+analog: Terp.NordicAnalog @ sysbus 0x40007000
+    IRQ -> nvic@7
+
+timer0: Timers.NRF52840_Timer @ sysbus 0x40008000
+    numberOfEvents: 4
+    -> nvic@8
+
+timer1: Timers.NRF52840_Timer @ sysbus 0x40009000
+    numberOfEvents: 4
+    -> nvic@9
+
+thermometer: Terp.NordicThermometer @ sysbus 0x4000C000
+    IRQ -> nvic@12
+
+random: Miscellaneous.NRF52840_RNG @ sysbus 0x4000D000
+    -> nvic@13
+
+watchdog: Terp.NordicWatchdog @ sysbus 0x40010000
+    power: power
+    IRQ -> nvic@16
+
+rtc1: Timers.NRF52840_RTC @ sysbus 0x40011000
+    numberOfEvents: 4
+    -> nvic@17
+
+nvmc: Terp.NordicFlash @ sysbus 0x4001E000
+    power: power
+
+ppi: Miscellaneous.NRF52840_PPI @ sysbus 0x4001F000
+
+usb: Terp.NordicUsb @ sysbus 0x40027000
+    IRQ -> nvic@39
+
+gpio0: Terp.NordicPins @ sysbus 0x50000500
+
+gpio1: Terp.NordicPins @ sysbus 0x50000800

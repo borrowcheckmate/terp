@@ -190,6 +190,11 @@ jobs:
           PROFILE: ${{ inputs.PROFILE || '' }}
         run: cargo xtask build ${{ matrix.board.id }} --version "$VERSION" --profile "$PROFILE"
 
+      # A profile may turn off what the checks use, and an older REF doesn't have them.
+      - name: Run it in the emulator
+        if: (matrix.board.id == 'rak4631' || matrix.board.id == 'solar-p1') && !inputs.PROFILE && hashFiles('.github/actions/emulate/action.yml') != ''
+        uses: ./.github/actions/emulate
+
       - name: Upload image
         uses: actions/upload-artifact@v7
         with:

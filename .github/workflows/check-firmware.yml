@@ -1,6 +1,7 @@
 name: Check Firmware
 
-# Compiles every board, and builds one per chip to check the firmware's size.
+# Compiles every board, builds one per chip to check the firmware's size, and
+# runs the nRF52840 one in an emulator.
 # Boards with the same chip differ by less than 1%.
 on:
   pull_request:
@@ -102,3 +103,12 @@ jobs:
             echo "::error::Firmware is $kib KiB, the limit is $MAX_KIB KiB"
             exit 1
           fi
+
+      - name: Make the nRF file
+        if: matrix.chip == 'nrf52840'
+        working-directory: .
+        run: cargo xtask build solar-p1
+
+      - name: Run it in the emulator
+        if: matrix.chip == 'nrf52840'
+        uses: ./.github/actions/emulate
