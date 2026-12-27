@@ -70,7 +70,7 @@ To update an nRF board, add the `-dfu-ota.zip` for that board, with the name it 
 terp nearby "Tower" --firmware terp-rak4631-<version>-dfu-ota.zip
 ```
 
-After the settings are saved it sends `ota start`, or `start ota` on the official firmware, finds the board's bootloader over Bluetooth and sends the file. It tries a broken-off transfer up to three times. Then it logs in again and checks the version, the public key and the settings. Heltec boards are not updated this way: use [Wi-Fi](install.md#heltec-v3-v4-and-wsl3).
+After the settings are saved it sends `ota start`, or `start ota` on the official firmware, finds the board's bootloader over Bluetooth and sends the file. It sends a broken-off transfer again, with at most five tries. Then it logs in again and checks the version, the public key and the settings. Heltec boards are not updated this way: use [Wi-Fi](install.md#heltec-v3-v4-and-wsl3).
 
 It stops before `ota start` when the file is damaged or for another board, the battery is under 3.6 V, Bluetooth doesn't work, or another board nearby already waits for an update. It also stops when two boards wait and it can't tell which is the repeater: the official firmware gives its Bluetooth address, Terp doesn't yet, and macOS doesn't show addresses at all. A board that stops in its bootloader waits for the file: send it with `terp update --bluetooth`, the nRF Device Firmware Update app, or over USB. The bootloader should be [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX), which waits again after a failed transfer; it warns when it can't tell. This has only run against a simulated companion, repeater and bootloader, not yet on a real board.
 

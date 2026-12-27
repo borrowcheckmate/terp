@@ -16,15 +16,19 @@ const INIT_PARAMS: u8 = 0x02;
 const RECEIVE_FIRMWARE: u8 = 0x03;
 const VALIDATE: u8 = 0x04;
 const ACTIVATE_AND_RESET: u8 = 0x05;
+const RESET: u8 = 0x06;
 const RECEIPT_REQUEST: u8 = 0x08;
 const RESPONSE: u8 = 0x10;
 const RECEIPT: u8 = 0x11;
 const SUCCESS: u8 = 0x01;
-/// Also an answer to start and init, when the bootloader had begun before.
+/// The answer to a start after a transfer that broke off.
 const INVALID_STATE: u8 = 0x02;
 const APPLICATION: u8 = 0x04;
 const CHUNK: usize = 20;
 const WAIT: Duration = Duration::from_secs(30);
+/// How often to try a transfer. After one that broke off, the next try only
+/// restarts the bootloader.
+pub const TRIES: usize = 5;
 
 /// Packets between receipts. macOS loses writes without answer above 8.
 pub const RECEIPT_EVERY: u16 = if cfg!(target_os = "macos") { 8 } else { 10 };
@@ -66,7 +70,17 @@ pub fn send(
     let mut sizes = vec![0u8; 8];
     sizes.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     link.packet(&sizes)?;
-    accepted(link, "the start")?;
+    let got = answer(link, "the start")?;
+    if got.get(2) == Some(&INVALID_STATE) {
+        // It would add this firmware to what it has of the last one. That one
+        // erased the application, so it comes back in update mode.
+        let _ = link.control(&[RESET]);
+        link.pause(Duration::from_secs(3));
+        return Err("The bootloader had part of an earlier transfer, and restarts.".into());
+    }
+    if got.get(2) != Some(&SUCCESS) {
+        return Err(format!("The bootloader refused the start: {got:02x?}"));
+    }
 
     link.control(&[INIT_PARAMS, 0])?;
     link.pause(Duration::from_millis(50));
@@ -145,11 +159,14 @@ mod tests {
         lose: Option<usize>,
         started: bool,
         silent: bool,
+        /// The connection breaks at that firmware packet.
+        breaks: Option<usize>,
     }
 
     impl Link for Bootloader {
         fn control(&mut self, data: &[u8]) -> Result<(), String> {
             match data {
+                [RESET] => *self = Self::default(),
                 [START_DFU, APPLICATION] => self.state = START_DFU,
                 [INIT_PARAMS, 0] => self.state = INIT_PARAMS,
                 [INIT_PARAMS, 1] => self.notes.push_back(vec![RESPONSE, INIT_PARAMS, SUCCESS]),
@@ -175,6 +192,10 @@ mod tests {
 
         fn packet(&mut self, data: &[u8]) -> Result<(), String> {
             match self.state {
+                START_DFU if self.size > 0 => {
+                    self.notes
+                        .push_back(vec![RESPONSE, START_DFU, INVALID_STATE]);
+                }
                 START_DFU => {
                     self.size = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
                     self.notes.push_back(vec![RESPONSE, START_DFU, SUCCESS]);
@@ -182,6 +203,10 @@ mod tests {
                 INIT_PARAMS => self.init.extend_from_slice(data),
                 RECEIVE_FIRMWARE => {
                     self.count += 1;
+                    if self.breaks == Some(self.count - 1) {
+                        self.notes.clear();
+                        return Err("Lost the connection.".into());
+                    }
                     if self.lose != Some(self.count - 1) {
                         self.image.extend_from_slice(data);
                     }
@@ -243,6 +268,21 @@ mod tests {
         let sent = CHUNK * usize::from(RECEIPT_EVERY);
         assert!(error.contains(&format!("of {sent} bytes")), "{error}");
         assert!(!boot.started);
+    }
+
+    #[test]
+    fn a_transfer_that_broke_off_can_be_sent_again() {
+        let (bin, init) = package(5000);
+        let mut boot = Bootloader {
+            breaks: Some(100),
+            ..Default::default()
+        };
+        let mut again = || send(&mut boot, &bin, &init, &mut |_, _| {});
+        assert!(again().unwrap_err().contains("Lost"));
+        assert!(again().unwrap_err().contains("restarts"));
+        again().unwrap();
+        assert_eq!(boot.image, bin);
+        assert!(boot.started);
     }
 
     #[test]

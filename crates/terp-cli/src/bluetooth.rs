@@ -6,6 +6,7 @@
 //! when the official firmware handed over to it. After a lost connection it
 //! advertises again, and without a working application it stays in update mode.
 
+use std::future::Future;
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, channel};
@@ -19,13 +20,14 @@ use futures::StreamExt;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
 
-use crate::ble_dfu::{self, CONTROL_POINT, Link, PACKET, SERVICE};
+use crate::ble_dfu::{self, CONTROL_POINT, Link, PACKET, SERVICE, TRIES};
 use crate::companion::Transport;
 use crate::nearby::{Air, WAITING};
 
 const SCAN: Duration = Duration::from_secs(5);
 const SCANS: usize = 12;
-const TRIES: usize = 3;
+/// Far longer than a device that is still there needs for anything.
+const LIMIT: Duration = Duration::from_secs(30);
 /// What makes the official firmware restart into its bootloader.
 const START_APPLICATION: [u8; 2] = [0x01, 0x04];
 /// The Nordic UART service of the companion firmware, and its two characteristics.
@@ -96,6 +98,18 @@ fn uuid(text: &str) -> Uuid {
 
 fn bt(e: btleplug::Error) -> String {
     format!("Bluetooth: {e}")
+}
+
+/// Runs `what`, for at most `limit`: when the connection breaks, it may never end.
+fn within<T>(
+    runtime: &Runtime,
+    limit: Duration,
+    what: impl Future<Output = btleplug::Result<T>>,
+) -> Result<T, String> {
+    runtime
+        .block_on(async { tokio::time::timeout(limit, what).await })
+        .map_err(|_| "Bluetooth: the connection broke.".to_owned())?
+        .map_err(bt)
 }
 
 /// A device seen in a scan.
@@ -173,9 +187,9 @@ impl Radio {
     }
 
     fn connect(&self, advert: &Advert) -> Result<(), String> {
-        self.runtime.block_on(async {
-            advert.device.connect().await.map_err(bt)?;
-            advert.device.discover_services().await.map_err(bt)
+        within(&self.runtime, LIMIT, async {
+            advert.device.connect().await?;
+            advert.device.discover_services().await
         })
     }
 
@@ -190,9 +204,9 @@ impl Radio {
             .into_iter()
             .find(|c| c.uuid == uuid(id))
             .ok_or("The device lacks the service it advertises.")?;
-        self.runtime.block_on(async {
-            device.subscribe(&wanted).await.map_err(bt)?;
-            let mut stream = device.notifications().await.map_err(bt)?;
+        within(&self.runtime, LIMIT, async {
+            device.subscribe(&wanted).await?;
+            let mut stream = device.notifications().await?;
             let (tell, notes) = channel();
             let id = wanted.uuid;
             tokio::spawn(async move {
@@ -283,21 +297,17 @@ pub struct Bootloader {
 
 impl Link for Bootloader {
     fn control(&mut self, data: &[u8]) -> Result<(), String> {
-        self.runtime
-            .block_on(
-                self.device
-                    .write(&self.control, data, WriteType::WithResponse),
-            )
-            .map_err(bt)
+        let write = self
+            .device
+            .write(&self.control, data, WriteType::WithResponse);
+        within(&self.runtime, LIMIT, write)
     }
 
     fn packet(&mut self, data: &[u8]) -> Result<(), String> {
-        self.runtime
-            .block_on(
-                self.device
-                    .write(&self.packet, data, WriteType::WithoutResponse),
-            )
-            .map_err(bt)
+        let write = self
+            .device
+            .write(&self.packet, data, WriteType::WithoutResponse);
+        within(&self.runtime, LIMIT, write)
     }
 
     fn notification(&mut self, within: Duration) -> Option<Vec<u8>> {
@@ -311,7 +321,7 @@ impl Link for Bootloader {
 
 impl Drop for Bootloader {
     fn drop(&mut self) {
-        let _ = self.runtime.block_on(self.device.disconnect());
+        let _ = within(&self.runtime, LIMIT, self.device.disconnect());
     }
 }
 
@@ -325,8 +335,8 @@ pub struct CompanionLink {
 
 impl Transport for CompanionLink {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
-        self.runtime
-            .block_on(self.device.write(&self.rx, frame, WriteType::WithResponse))
+        let write = self.device.write(&self.rx, frame, WriteType::WithResponse);
+        within(&self.runtime, LIMIT, write)
             .map_err(|_| "Lost the connection to the companion.".to_owned())
     }
 
@@ -341,7 +351,7 @@ impl Transport for CompanionLink {
 
 impl Drop for CompanionLink {
     fn drop(&mut self) {
-        let _ = self.runtime.block_on(self.device.disconnect());
+        let _ = within(&self.runtime, LIMIT, self.device.disconnect());
     }
 }
 
@@ -375,13 +385,12 @@ impl Air for Radio {
             .map_err(|e| format!("Can't connect to the repeater over Bluetooth: {e}"))?;
         // The restart may cut the answer off; finding the bootloader tells.
         if let Ok((control, _notes)) = self.listen(&advert.device, CONTROL_POINT) {
-            let _ = self.runtime.block_on(advert.device.write(
-                &control,
-                &START_APPLICATION,
-                WriteType::WithResponse,
-            ));
+            let write = advert
+                .device
+                .write(&control, &START_APPLICATION, WriteType::WithResponse);
+            let _ = within(&self.runtime, LIMIT, write);
         }
-        let _ = self.runtime.block_on(advert.device.disconnect());
+        let _ = within(&self.runtime, LIMIT, advert.device.disconnect());
         Ok(())
     }
 
@@ -423,6 +432,14 @@ impl Air for Radio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_connection_ends_the_wait() {
+        let runtime = Runtime::new().unwrap();
+        let never = std::future::pending::<btleplug::Result<()>>();
+        let error = within(&runtime, Duration::from_millis(10), never).unwrap_err();
+        assert!(error.contains("broke"), "{error}");
+    }
 
     #[test]
     fn bootloaders_are_told_from_the_official_firmware_waiting() {
