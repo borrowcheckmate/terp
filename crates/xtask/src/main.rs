@@ -1,9 +1,10 @@
 //! `cargo xtask`: builds the firmware files and runs the comparisons, in place
 //! of a Makefile and scripts. Needs only Rust, plus `espflash` for Heltec
-//! boards and a C++ compiler for the official firmware.
+//! boards, a C++ compiler for the official firmware and Renode to emulate.
 
 mod app;
 mod compare;
+mod emulate;
 mod images;
 mod licences;
 mod nl;
@@ -31,6 +32,9 @@ Usage: cargo xtask <command>
                         this one, as a Markdown table
   compare-official [play|load|capacity|delivery|chart]
                         Against the official firmware on the simulated mesh
+  emulate <file.uf2>... Runs firmware for the RAK4631 or Solar P1 in an emulator
+                        and checks it. Needs Renode, at RENODE when it isn't
+                        in the path, and a C++ compiler
   nl-places             The table of Dutch places of the setup page, from open data
   nl-agreement          The setup page's Dutch regions against the community's list
                         (needs Node)";
@@ -65,6 +69,7 @@ fn main() -> ExitCode {
         ["dfu-package", input, output] => {
             read(input).and_then(|bin| write(output, &images::dfu_package(&bin, stem(input))))
         }
+        ["emulate", files @ ..] if !files.is_empty() => emulate::files(files),
         ["nl-places"] => nl::places_table(),
         ["nl-agreement"] => nl::agreement(),
         ["compare-mesh"] => compare::mesh("develop"),

@@ -1,0 +1,38 @@
+name: Emulate
+description: Runs the .uf2 files in dist/ in an emulator of the board and checks them
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Renode and the virtual radio
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/renode
+          target/emulate/virtual-sx1262
+        key: emulate-${{ runner.os }}-1.17.1-${{ hashFiles('crates/xtask/src/emulate.rs') }}
+        restore-keys: emulate-${{ runner.os }}-1.17.1-
+
+    - name: Install Renode
+      shell: bash
+      run: |
+        if [ ! -x ~/renode/renode ]; then
+          curl -sSfL -o "$RUNNER_TEMP/renode.tar.gz" https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable.tar.gz
+          echo "ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c  $RUNNER_TEMP/renode.tar.gz" | sha256sum --check --quiet
+          mkdir -p ~/renode
+          tar xzf "$RUNNER_TEMP/renode.tar.gz" --strip-components=1 -C ~/renode
+        fi
+
+    - name: Emulate
+      shell: bash
+      run: |
+        set -o pipefail
+        RENODE=~/renode/renode cargo xtask emulate dist/*.uf2 | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Keep the output of a failure
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: emulator-output-${{ github.job }}-${{ strategy.job-index }}
+        path: target/emulate/*/*/output.txt
+        if-no-files-found: ignore

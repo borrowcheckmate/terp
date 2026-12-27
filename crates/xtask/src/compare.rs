@@ -105,7 +105,7 @@ pub fn mesh(commit: &str) -> Result<(), String> {
 }
 
 /// A repository at a commit in `work/dir`, fetched only when it isn't there.
-fn fetch(work: &Path, dir: &str, url: &str, commit: &str) -> Result<(), String> {
+pub fn fetch(work: &Path, dir: &str, url: &str, commit: &str) -> Result<(), String> {
     let path = work.join(dir);
     let head = Command::new("git")
         .args(["rev-parse", "HEAD"])
