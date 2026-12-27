@@ -38,7 +38,14 @@ pub(super) fn draw(frame: &mut Frame, app: &App) -> Vec<(Rect, usize)> {
         n => n.min(5) + 1,
     };
     let shown = text.len().min(height.saturating_sub(reserved));
-    for (line, y) in text.into_iter().take(shown).zip(body.y..) {
+    // Only the details scroll, to their last line at most.
+    let first = if app.screen == Screen::Details {
+        app.scroll.get().min(text.len() - shown)
+    } else {
+        0
+    };
+    app.scroll.set(first);
+    for (line, y) in text.into_iter().skip(first).take(shown).zip(body.y..) {
         frame.render_widget(Line::from(line), Rect::new(body.x, y, body.width, 1));
     }
     let top = shown + usize::from(shown > 0);
@@ -106,6 +113,60 @@ fn content(app: &App, width: usize) -> (String, Vec<String>, &'static str) {
             let hidden = "*".repeat(app.password.chars().count());
             text.push(format!("Admin password: {hidden}_"));
             (format!("Log in on {name}"), "Enter log in · Esc back")
+        }
+        Screen::LogIn => {
+            text.push(if app.stopping {
+                format!("{spin} Stopping…")
+            } else {
+                format!("{spin} Logging in over the mesh…")
+            });
+            (format!("Log in on {name}"), "Esc cancel")
+        }
+        Screen::Menu => {
+            text.push("Logged in.".into());
+            text.extend(received(app));
+            (name.clone(), "Up/Down move · Enter choose · Esc back")
+        }
+        Screen::Status => {
+            text.extend(app.status.iter().cloned());
+            if !app.status.is_empty() {
+                text.push(String::new());
+            }
+            if app.stopping {
+                text.push(format!("{spin} Stopping…"));
+            } else if app.loading {
+                text.push(format!("{spin} Asking over the mesh…"));
+            } else if !app.error.is_empty() {
+                text.push(app.error.clone());
+            }
+            text.extend(received(app));
+            let help = if app.loading {
+                "Esc cancel"
+            } else {
+                "Up/Down move · Enter choose · Esc back"
+            };
+            (format!("Status of {name}"), help)
+        }
+        Screen::Details => {
+            text.extend(app.details.iter().cloned());
+            if app.stopping {
+                text.push(format!("{spin} Stopping…"));
+            } else if app.loading && app.question.0 == 0 {
+                text.push(format!("{spin} Asking over the mesh…"));
+            } else if app.loading {
+                let (n, all) = app.question;
+                text.push(format!("{spin} Question {n} of {all}"));
+                text.push(bar(n, all, width));
+            } else if !app.error.is_empty() {
+                text.push(app.error.clone());
+            }
+            text.extend(received(app));
+            let help = if app.loading {
+                "Esc cancel"
+            } else {
+                "Up/Down scroll · Enter or Esc back"
+            };
+            (format!("Details of {name}"), help)
         }
         Screen::Reading => {
             if app.stopping {
@@ -198,9 +259,7 @@ fn content(app: &App, width: usize) -> (String, Vec<String>, &'static str) {
                 }
             }
             text.extend(saved(app));
-            // The companion won't show these again.
-            let received = app.log.iter().filter(|l| l.starts_with("Received "));
-            text.extend(received.cloned());
+            text.extend(received(app));
             let check = if app.error.is_empty() {
                 ""
             } else {
@@ -228,6 +287,14 @@ fn content(app: &App, width: usize) -> (String, Vec<String>, &'static str) {
         }
     };
     (title, text, help)
+}
+
+/// The messages that reached the companion meanwhile, which it won't show again.
+fn received(app: &App) -> impl Iterator<Item = String> {
+    app.log
+        .iter()
+        .filter(|l| l.starts_with("Received "))
+        .cloned()
 }
 
 fn saved(app: &App) -> Option<String> {

@@ -1,5 +1,7 @@
 //! What the screens show, and what keys and clicks do. No drawing and no radio.
 
+use std::cell::Cell;
+
 use std::path::PathBuf;
 
 use ratatui::crossterm::event::{
@@ -19,6 +21,11 @@ pub(super) enum Screen {
     Connecting,
     Repeaters,
     Password,
+    LogIn,
+    /// Logged in: status or update.
+    Menu,
+    Status,
+    Details,
     Reading,
     Confirm,
     Updating,
@@ -50,6 +57,14 @@ pub(super) struct App {
     pub repeater: String,
     key: String,
     pub password: String,
+    /// The last statistics that came.
+    pub status: Vec<String>,
+    /// The last details that came.
+    pub details: Vec<String>,
+    /// The first line of them on the screen. The draw keeps it in range.
+    pub scroll: Cell<usize>,
+    /// A status or details were asked and haven't come yet.
+    pub loading: bool,
     /// What `terp nearby` would have printed for this repeater.
     pub log: Vec<String>,
     /// The settings file, and how long the log was when it was written.
@@ -57,7 +72,7 @@ pub(super) struct App {
     pub question: (usize, usize),
     /// The repeater as read, and the file it would get.
     pub reading: Option<(Box<Reading>, String)>,
-    /// A reading was cancelled and hasn't ended yet.
+    /// Something was cancelled and hasn't ended yet.
     pub stopping: bool,
     /// The update was confirmed.
     pub started: bool,
@@ -111,6 +126,9 @@ impl App {
                     .collect();
             }
             Screen::Password => &["Log in", "Back"],
+            Screen::Menu => &["Status", "Update"],
+            Screen::Status if !self.loading => &["Refresh", "Details", "Back"],
+            Screen::Details if !self.loading => &["Back"],
             Screen::Confirm => &["Update", "Cancel"],
             Screen::Updating if self.warning => &["Keep updating", "Stop anyway"],
             Screen::Done => &["Close"],
@@ -124,13 +142,69 @@ impl App {
     pub fn idle(&self) -> bool {
         !matches!(
             self.screen,
-            Screen::Scanning | Screen::Connecting | Screen::Reading | Screen::Updating
-        )
+            Screen::Scanning
+                | Screen::Connecting
+                | Screen::LogIn
+                | Screen::Reading
+                | Screen::Updating
+        ) && !self.loading
     }
 
     fn scan(&mut self) -> Option<Command> {
         self.go(Screen::Scanning);
         Some(Command::Scan)
+    }
+
+    /// Forgets what the last login or update said.
+    fn forget(&mut self) {
+        // What reached the companion meanwhile stays: it won't show it again.
+        self.log.retain(|l| l.starts_with("Received "));
+        self.saved = None;
+        self.updated = None;
+        self.error.clear();
+        self.question = (0, 0);
+        self.stopping = false;
+        self.started = false;
+    }
+
+    fn ask_status(&mut self) -> Option<Command> {
+        self.error.clear();
+        self.loading = true;
+        self.stopping = false;
+        self.go(Screen::Status);
+        Some(Command::Status)
+    }
+
+    fn ask_details(&mut self) -> Option<Command> {
+        self.details.clear();
+        self.error.clear();
+        self.question = (0, 0);
+        self.loading = true;
+        self.stopping = false;
+        self.go(Screen::Details);
+        Some(Command::Details)
+    }
+
+    /// Shows on `screen` what was asked there, or goes `back` once stopped.
+    fn answered(&mut self, screen: Screen, back: Screen, result: Result<Vec<String>, String>) {
+        self.loading = false;
+        match result {
+            _ if self.stopping => self.go(back),
+            Ok(lines) => {
+                if screen == Screen::Status {
+                    self.status = lines;
+                } else {
+                    self.details = lines;
+                    self.scroll.set(0);
+                }
+                self.go(screen);
+            }
+            Err(e) if e.starts_with("Lost the connection") => self.fail(e, true),
+            Err(e) => {
+                self.error = e;
+                self.go(screen);
+            }
+        }
     }
 
     fn choose(&mut self, choice: usize) -> Option<Command> {
@@ -161,17 +235,31 @@ impl App {
             Screen::Password if self.password.is_empty() => None,
             Screen::Password => {
                 self.log.clear();
-                self.saved = None;
-                self.updated = None;
-                self.error.clear();
-                self.question = (0, 0);
-                self.stopping = false;
-                self.started = false;
-                self.go(Screen::Reading);
-                Some(Command::Read {
+                self.forget();
+                self.go(Screen::LogIn);
+                Some(Command::Login {
                     key: self.key.clone(),
                     password: std::mem::take(&mut self.password),
                 })
+            }
+            Screen::Menu if choice == 0 => {
+                self.status.clear();
+                self.ask_status()
+            }
+            Screen::Menu => {
+                self.forget();
+                self.go(Screen::Reading);
+                Some(Command::Update)
+            }
+            Screen::Status if choice == 0 => self.ask_status(),
+            Screen::Status if choice == 1 => self.ask_details(),
+            Screen::Status => {
+                self.go(Screen::Menu);
+                None
+            }
+            Screen::Details => {
+                self.go(Screen::Status);
+                None
             }
             Screen::Confirm if choice == 0 => {
                 self.started = true;
@@ -224,11 +312,16 @@ impl App {
                 self.password.clear();
                 self.go(Screen::Repeaters);
             }
-            Screen::Reading if !self.stopping => {
+            Screen::Menu => self.go(Screen::Repeaters),
+            Screen::Status if !self.loading => self.go(Screen::Menu),
+            Screen::Details if !self.loading => self.go(Screen::Status),
+            Screen::LogIn | Screen::Status | Screen::Details | Screen::Reading
+                if !self.stopping =>
+            {
                 self.stopping = true;
                 return Some(Command::Stop);
             }
-            Screen::Reading => {}
+            Screen::LogIn | Screen::Status | Screen::Details | Screen::Reading => {}
             Screen::Confirm => return self.choose(1),
             // Never stops an update, only asks or takes the question back.
             Screen::Updating => {
@@ -274,6 +367,11 @@ impl App {
                     text.pop();
                 }
             }
+            // The details have one choice, so these move the text.
+            KeyCode::Up if self.screen == Screen::Details => self.scroll_by(-1),
+            KeyCode::Down if self.screen == Screen::Details => self.scroll_by(1),
+            KeyCode::PageUp => self.scroll_by(-10),
+            KeyCode::PageDown => self.scroll_by(10),
             KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Down => {
                 self.selected = (self.selected + 1).min(self.choices().len().saturating_sub(1));
@@ -283,6 +381,11 @@ impl App {
             _ => {}
         }
         None
+    }
+
+    fn scroll_by(&mut self, lines: isize) {
+        self.scroll
+            .set(self.scroll.get().saturating_add_signed(lines));
     }
 
     /// `hits` is where the last draw put the choices.
@@ -320,6 +423,16 @@ impl App {
                 self.go(Screen::Repeaters);
             }
             Event::Companions(Err(e)) | Event::Repeaters(Err(e)) => self.fail(e, true),
+            Event::LoggedIn(result) => match result {
+                _ if self.stopping => self.go(Screen::Repeaters),
+                Ok(()) => self.go(Screen::Menu),
+                Err(e) => {
+                    let lost = e.starts_with("Lost the connection");
+                    self.fail(e, lost);
+                }
+            },
+            Event::Status(result) => self.answered(Screen::Status, Screen::Menu, result),
+            Event::Details(result) => self.answered(Screen::Details, Screen::Status, result),
             Event::Say(text) => self.log.push(text),
             Event::Progress(progress) => match progress {
                 Progress::Question(n, all) => {
@@ -345,7 +458,7 @@ impl App {
                 }
             }
             Event::Finished(result) => match result {
-                _ if self.screen == Screen::Reading && self.stopping => self.go(Screen::Repeaters),
+                _ if self.screen == Screen::Reading && self.stopping => self.go(Screen::Menu),
                 Ok(()) if self.updated.is_some() => self.go(Screen::Done),
                 Ok(()) => self.go(Screen::Repeaters),
                 // It is updated; only some settings differ.

@@ -182,17 +182,28 @@ pub fn find<'c>(contacts: &'c [Contact], wanted: &str) -> Result<&'c Contact, St
     }
 }
 
-/// A login on one repeater.
-struct Session<'a, T> {
-    companion: &'a mut Companion<T>,
+/// A repeater that let us in, kept to ask it more.
+pub struct Login {
     contact: Contact,
+    /// Of the last command.
     timestamp: u32,
+    /// The same once one was sent, and otherwise zero.
+    sent: u32,
     /// Numbers the questions. The repeater puts it in front of its answer.
     question: u8,
+    /// What `ver` answered, once [`status`] asked.
+    version: Option<String>,
+}
+
+/// The questions on one login, and who follows them.
+struct Session<'a, T> {
+    companion: &'a mut Companion<T>,
+    login: &'a mut Login,
     say: &'a mut dyn FnMut(&str),
     screen: &'a mut dyn Screen,
-    /// The questions asked so far, for the screen.
+    /// The questions asked so far and in all, for the screen.
     asked: usize,
+    questions: usize,
 }
 
 impl<T: Transport> Session<'_, T> {
@@ -211,37 +222,49 @@ impl<T: Transport> Session<'_, T> {
         }
     }
 
-    fn login(&mut self, password: &str) -> Result<(), String> {
-        match self.companion.login(&self.contact, password)? {
+    fn log_in(&mut self, password: &str) -> Result<(), String> {
+        match self.companion.login(&self.login.contact, password)? {
             None => return Err("No answer to the login: a wrong password gets none, or the repeater is out of reach.".into()),
             Some(false) => return Err("Logged in without admin rights: wrong password.".into()),
             Some(true) => {}
         }
+        self.login.sent = 0;
         // A command needs a newer timestamp than the login, which the companion's clock gave.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as u32);
-        self.timestamp = now.max(self.companion.time()?);
+        self.login.timestamp = now.max(self.companion.time()?);
         Ok(())
     }
 
     /// Sends a CLI command until the repeater answers it. Only for commands
     /// that change nothing.
     fn ask(&mut self, command: &str) -> Result<String, String> {
+        self.try_ask(command)?
+            .ok_or_else(|| format!("No answer to '{command}'."))
+    }
+
+    /// [`Session::ask`], for a question that may stay without answer.
+    fn try_ask(&mut self, command: &str) -> Result<Option<String>, String> {
         self.count()?;
-        self.question = self.question.wrapping_add(1);
+        self.login.question = self.login.question.wrapping_add(1);
         for _ in 0..ASKS {
             if let Some(answer) = self.ask_once(command)? {
-                return Ok(answer);
+                return Ok(Some(answer));
             }
         }
-        Err(format!("No answer to '{command}'."))
+        Ok(None)
     }
 
     /// Tells the screen how far the reading is, unless it asks to stop.
     fn count(&mut self) -> Result<(), String> {
         self.asked += 1;
-        let progress = Progress::Question(self.asked.min(QUESTIONS), QUESTIONS);
+        self.go_on()
+    }
+
+    /// The same, without one question more.
+    fn go_on(&mut self) -> Result<(), String> {
+        let progress = Progress::Question(self.asked.min(self.questions), self.questions);
         if self.screen.progress(progress) {
             Ok(())
         } else {
@@ -252,13 +275,16 @@ impl<T: Transport> Session<'_, T> {
     /// Sends a CLI command and returns the answer to this question. One that
     /// comes late, to an earlier question, isn't taken for it.
     fn ask_once(&mut self, command: &str) -> Result<Option<String>, String> {
-        self.timestamp += 1;
-        let number = format!("{:02x}|", self.question);
-        let wait =
-            self.companion
-                .command(&self.contact, self.timestamp, &format!("{number}{command}"))?;
+        self.login.timestamp += 1;
+        self.login.sent = self.login.timestamp;
+        let number = format!("{:02x}|", self.login.question);
+        let wait = self.companion.command(
+            &self.login.contact,
+            self.login.timestamp,
+            &format!("{number}{command}"),
+        )?;
         let deadline = std::time::Instant::now() + wait;
-        let prefix: [u8; 6] = self.contact.key[..6].try_into().unwrap();
+        let prefix: [u8; 6] = self.login.contact.key[..6].try_into().unwrap();
         loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
@@ -315,7 +341,7 @@ impl<T: Transport> Session<'_, T> {
             .ask("get public.key")?
             .trim_start_matches("> ")
             .to_lowercase();
-        if key != self.contact.hex() {
+        if key != self.login.contact.hex() {
             return Err(
                 "The repeater answers with another public key than its contact has.".into(),
             );
@@ -333,15 +359,8 @@ impl<T: Transport> Session<'_, T> {
             // Not asked, so the screen still ends at the last question.
             self.asked += FILTERS.len() + 1;
         }
-        self.count()?;
-        let mut battery = None;
-        for _ in 0..ASKS {
-            battery = self.companion.battery_mv(&self.contact)?;
-            if battery.is_some() {
-                break;
-            }
-        }
-        let battery = battery.ok_or("No answer to the status request.")?;
+        let stats = self.stats()?;
+        let battery = u16::from_le_bytes([stats[0], stats[1]]);
         let details = vec![
             ("board", board),
             ("version", version),
@@ -349,10 +368,34 @@ impl<T: Transport> Session<'_, T> {
             ("battery", format!("{battery} mV")),
         ];
         Ok(Reading {
-            name: self.contact.name.clone(),
+            name: self.login.contact.name.clone(),
             details,
             settings,
         })
+    }
+
+    /// The answer to the status request, asked again like a question.
+    fn stats(&mut self) -> Result<Vec<u8>, String> {
+        self.count()?;
+        let mut stats = None;
+        for _ in 0..ASKS {
+            stats = self.companion.status(&self.login.contact)?;
+            if stats.is_some() {
+                break;
+            }
+        }
+        // Commands after a request have to be newer than it.
+        self.follow_the_companion()?;
+        stats.ok_or_else(|| "No answer to the status request.".into())
+    }
+
+    /// Commands get timestamps no older than a request, and no newer than a
+    /// later login: both are stamped by the companion's clock. Never older than
+    /// one already sent. A companion may keep the timestamp a command comes
+    /// with, and Terp has one newest timestamp for commands and requests.
+    fn follow_the_companion(&mut self) -> Result<(), String> {
+        self.login.timestamp = self.companion.time()?.max(self.login.sent);
+        Ok(())
     }
 
     /// Refuses another board or an almost empty battery, and otherwise sends
@@ -401,7 +444,7 @@ impl<T: Transport> Session<'_, T> {
         }
         air.ready()?;
         let command = if ours { "ota start" } else { "start ota" };
-        self.question = self.question.wrapping_add(1);
+        self.login.question = self.login.question.wrapping_add(1);
         let reply = self
             .ask_once(command)
             .map_err(|e| format!("{e} {WAITING}"))?;
@@ -425,6 +468,48 @@ impl<T: Transport> Session<'_, T> {
     }
 }
 
+/// Finds the repeater among the companion's contacts, and logs in on it.
+pub fn login<T: Transport>(
+    companion: &mut Companion<T>,
+    wanted: &str,
+    password: &mut dyn FnMut(&str) -> String,
+    say: &mut dyn FnMut(&str),
+) -> Result<Login, String> {
+    let contacts = companion.contacts()?;
+    let contact = find(&contacts, wanted)?.clone();
+    say(&format!(
+        "Found {} ({}).",
+        contact.name,
+        &contact.hex()[..12]
+    ));
+    let prompt = format!("Admin password of {}: ", contact.name);
+    let mut login = Login {
+        contact,
+        timestamp: 0,
+        sent: 0,
+        question: 0,
+        version: None,
+    };
+    let mut session = Session {
+        companion,
+        login: &mut login,
+        say,
+        screen: &mut (),
+        asked: 0,
+        questions: QUESTIONS,
+    };
+    session.drain()?;
+    session.log_in(&password(&prompt))?;
+    (session.say)("Logged in.");
+    Ok(login)
+}
+
+/// Ends a login.
+pub fn logout<T: Transport>(companion: &mut Companion<T>, login: &Login) {
+    // Best effort: a lost companion can't log out either.
+    let _ = companion.logout(&login.contact);
+}
+
 /// Logs in on the repeater and reads it. `then` runs before the logout.
 fn read<T: Transport, R>(
     companion: &mut Companion<T>,
@@ -434,32 +519,19 @@ fn read<T: Transport, R>(
     screen: &mut dyn Screen,
     then: impl FnOnce(&mut Session<T>, &Reading) -> Result<R, String>,
 ) -> Result<(Reading, R), String> {
-    let contacts = companion.contacts()?;
-    let contact = find(&contacts, wanted)?.clone();
-    say(&format!(
-        "Found {} ({}).",
-        contact.name,
-        &contact.hex()[..12]
-    ));
-    let prompt = format!("Admin password of {}: ", contact.name);
+    let mut login = login(companion, wanted, password, say)?;
     let mut session = Session {
         companion,
-        contact,
-        timestamp: 0,
-        question: 0,
+        login: &mut login,
         say,
         screen,
         asked: 0,
+        questions: QUESTIONS,
     };
-    session.drain()?;
-    session.login(&password(&prompt))?;
-    (session.say)("Logged in.");
     let result = session
         .read()
         .and_then(|reading| then(&mut session, &reading).map(|r| (reading, r)));
-    let contact = session.contact.clone();
-    // Best effort: a lost companion can't log out either.
-    let _ = companion.logout(&contact);
+    logout(companion, &login);
     result
 }
 
@@ -618,11 +690,14 @@ pub fn run<T: Transport>(
 pub mod command;
 mod file;
 mod names;
+mod neighbours;
 mod screen;
+mod status;
 
 pub use file::{Stamp, save};
 use names::check_file;
 pub use names::{NRF_BOARDS, board_of, commit_of, fits, is_ours, mac_of};
 pub use screen::{Firmware, Progress, Screen};
+pub use status::{details, status};
 #[cfg(test)]
 pub(crate) mod tests;

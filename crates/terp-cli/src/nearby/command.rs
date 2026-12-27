@@ -6,14 +6,14 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Firmware, Request, Stamp, run};
+use super::{Firmware, Request, Stamp, details, login, logout, run, status};
 use crate::bluetooth::Radio;
 use crate::companion::{Companion, Stream, Transport};
 
 /// How to use it.
 pub const USAGE: &str =
     "Usage: terp nearby <repeater> [--ble [name] | --serial <port> | --tcp <host:port>]
-                   [--out <folder>] [--firmware <file>-dfu-ota.zip]";
+                   [--status [--details] | --out <folder> --firmware <file>-dfu-ota.zip]";
 
 /// Reads a `-dfu-ota.zip` for [`Request::firmware`].
 pub fn load(file: &str) -> Result<Firmware, String> {
@@ -31,6 +31,7 @@ pub fn load(file: &str) -> Result<Firmware, String> {
 pub fn main(args: &[String]) -> Result<(), String> {
     let (mut repeater, mut via, mut out, mut firmware) =
         (None, ("--ble", None), ".".to_owned(), None);
+    let (mut only_status, mut in_detail) = (false, false);
     let mut rest = args.iter().peekable();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -41,6 +42,8 @@ pub fn main(args: &[String]) -> Result<(), String> {
                     Some(rest.next().ok_or(USAGE)?.clone()),
                 )
             }
+            "--status" => only_status = true,
+            "--details" => in_detail = true,
             "--out" => out = rest.next().ok_or(USAGE)?.clone(),
             "--firmware" => firmware = Some(rest.next().ok_or(USAGE)?.clone()),
             other if !other.starts_with("--") && repeater.is_none() => {
@@ -50,6 +53,9 @@ pub fn main(args: &[String]) -> Result<(), String> {
         }
     }
     let repeater = repeater.ok_or(USAGE)?;
+    if (only_status && firmware.is_some()) || (in_detail && !only_status) {
+        return Err(USAGE.into());
+    }
     let firmware = firmware.as_deref().map(load).transpose()?;
     let request = Request {
         repeater: &repeater,
@@ -82,6 +88,20 @@ pub fn main(args: &[String]) -> Result<(), String> {
         ),
     };
     let mut companion = Companion::start(link).map_err(reach)?;
+    if only_status {
+        let mut on = login(&mut companion, &repeater, &mut ask_password, &mut say)?;
+        let looked = status(&mut companion, &mut on, &mut say, &mut ()).and_then(|lines| {
+            lines.iter().for_each(|line| say(line));
+            if in_detail {
+                say("");
+                let lines = details(&mut companion, &mut on, &mut say, &mut ())?;
+                lines.iter().for_each(|line| say(line));
+            }
+            Ok(())
+        });
+        logout(&mut companion, &on);
+        return looked;
+    }
     match radio {
         Ok(mut air) => run(
             &mut companion,

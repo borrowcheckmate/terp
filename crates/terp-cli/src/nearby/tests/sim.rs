@@ -3,6 +3,8 @@
 //! guest login, and a command whose timestamp is not newer than the last is
 //! ignored. Bluetooth is simulated too.
 
+mod doing;
+
 use super::super::*;
 use crate::companion::REPEATER;
 use std::cell::RefCell;
@@ -10,6 +12,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
+
+pub(crate) use doing::Heard;
+use doing::{diagnostics, stats};
 
 pub(crate) const KEY_A: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 pub(crate) const KEY_B: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
@@ -36,6 +41,17 @@ pub(crate) struct Repeater {
     pub(crate) late_every: Option<usize>,
     /// Its answer to `ota start` or `start ota` gets lost.
     pub(crate) loses_ota: bool,
+    /// Its `RepeaterStats` after the battery.
+    pub(crate) stats: Vec<u8>,
+    /// What it answers to the questions about how it is doing.
+    pub(crate) diagnostics: BTreeMap<String, String>,
+    /// A command, `status` or `neighbours request`, that gets no answer, or
+    /// `more neighbours` for all requests after the first.
+    pub(crate) deaf_to: &'static str,
+    /// What the neighbours request gives, or `None` for firmware without it.
+    pub(crate) neighbours: Option<Vec<Heard>>,
+    /// What came to it over the mesh: logins, status requests and commands.
+    pub(crate) asked: Vec<String>,
     late: Vec<Vec<u8>>,
 }
 
@@ -64,6 +80,11 @@ pub(crate) fn repeater(name: &str, hex: &str) -> Repeater {
         commands: Vec::new(),
         late_every: None,
         loses_ota: false,
+        stats: stats(),
+        diagnostics: diagnostics(),
+        deaf_to: "",
+        neighbours: Some(vec![([0xb2; 4], 125, 30)]),
+        asked: Vec::new(),
         late: Vec::new(),
     }
 }
@@ -79,6 +100,9 @@ impl Repeater {
         match command {
             "ver" => self.version.clone(),
             "board" => self.board.clone(),
+            question if self.diagnostics.contains_key(question) => {
+                self.diagnostics[question].clone()
+            }
             "get public.key" => format!("> {}", self.claims.clone().unwrap_or_else(own)),
             "ota start" | "start ota" if self.ota.is_some() => self.ota.clone().unwrap(),
             _ => {
@@ -165,6 +189,9 @@ impl Sim {
             26 => {
                 let password = String::from_utf8_lossy(&data[33..]).into_owned();
                 let mut pushes = vec![];
+                if let Some(i) = find(&mesh, &data[1..33]) {
+                    mesh[i].asked.push("login".into());
+                }
                 if let Some(r) = find(&mesh, &data[1..33]).map(|i| &mut mesh[i])
                     && r.answers
                     && (password.is_empty() || password == r.password)
@@ -195,7 +222,8 @@ impl Sim {
                     && r.answers
                 {
                     r.commands.push(text.clone());
-                    if r.admin && timestamp > r.last_timestamp {
+                    r.asked.push(text.clone());
+                    if r.admin && timestamp > r.last_timestamp && text != r.deaf_to {
                         r.last_timestamp = timestamp;
                         let answer = (number + &r.cli(&text)).into_bytes();
                         let answer = [
@@ -221,21 +249,17 @@ impl Sim {
             10 => (vec![self.inbox.pop_front().unwrap_or(vec![10])], vec![]),
             50 => {
                 let tag = [9, 8, 7, 6];
+                // By now minutes have passed, more than the questions of a read add
+                // to a timestamp. The repeater takes nothing older from then on.
+                self.clock_ahead += 300;
+                let time = time + 300;
                 let mut pushes = vec![];
-                if let Some(r) = find(&mesh, &data[1..33]).map(|i| &mesh[i])
+                if let Some(r) = find(&mesh, &data[1..33]).map(|i| &mut mesh[i])
                     && r.answers
-                    && r.admin
-                    && data[33] == 1
+                    && let Some(answer) = r.answer_request(&data[33..])
                 {
-                    pushes.push(
-                        [
-                            vec![0x8C, 0],
-                            tag.to_vec(),
-                            r.battery_mv.to_le_bytes().to_vec(),
-                            vec![0; 56],
-                        ]
-                        .concat(),
-                    );
+                    r.last_timestamp = r.last_timestamp.max(time);
+                    pushes.push([vec![0x8C, 0], tag.to_vec(), answer].concat());
                 }
                 (vec![self.sent(tag)], pushes)
             }

@@ -3,6 +3,7 @@
 use super::*;
 
 pub(crate) mod sim;
+mod status;
 use sim::*;
 
 #[test]

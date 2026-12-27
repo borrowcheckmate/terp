@@ -33,11 +33,13 @@ Commands:
                         From the official firmware to Terp: save a backup with
                         the key, install Terp, and compare. For Heltec boards too
   nearby <repeater> [--ble [name] | --serial <port> | --tcp <host:port>]
-         [--out <folder>] [--firmware <file>-dfu-ota.zip]
+         [--status [--details] | --out <folder> --firmware <file>-dfu-ota.zip]
                         Log in on a repeater over the mesh through a companion
                         radio (over Bluetooth by default), and save its
                         settings as `set` commands. With --firmware, then
-                        update an nRF repeater over Bluetooth and check it
+                        update an nRF repeater over Bluetooth and check it.
+                        With --status, only show its statistics, and with
+                        --details also what helps to find a fault
 
 Without --port, terp uses the only USB port there is.
 ";

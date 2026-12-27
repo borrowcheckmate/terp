@@ -1,240 +1,19 @@
 //! The screens with keys and clicks, on the simulated companion, repeater and
 //! Bluetooth of `nearby`, drawn to a test terminal.
 
-use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread::JoinHandle;
-use std::time::Duration;
+mod harness;
+mod status;
 
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
-use ratatui::layout::Rect;
+use ratatui::crossterm::event::KeyCode;
 
-use super::app::{App, Screen};
-use super::draw;
-use super::work::{Command, Event, Hardware, work};
-use crate::nearby::Air;
-use crate::nearby::tests::sim::{Bluetooth, KEY_A, KEY_B, Mesh, Repeater, Sim, repeater};
+use self::harness::{Tui, World};
+use super::app::Screen;
+use crate::nearby::tests::sim::{Bluetooth, Repeater};
 
 const FILE: &str = "terp-rak4631-f271fdf1-dfu-ota.zip";
 const OLD: &str = "Terp 0.3.2+1b6d5c0c";
 const NEW: &str = "Terp 0.3.3+f271fdf1";
 const SMALL: [(u16, u16); 4] = [(40, 12), (20, 6), (10, 3), (1, 1)];
-
-struct Fake {
-    companions: Vec<String>,
-    mesh: Mesh,
-    air: Bluetooth,
-}
-
-impl Hardware for Fake {
-    type Link = Sim;
-
-    fn scan(&mut self) -> Result<Vec<String>, String> {
-        Ok(self.companions.clone())
-    }
-
-    fn connect(&mut self, _: usize) -> Result<Sim, String> {
-        Ok(Sim::new(self.mesh.clone()))
-    }
-
-    fn air(&mut self) -> Result<&mut dyn Air, String> {
-        Ok(&mut self.air)
-    }
-}
-
-/// What a test sets up: the companions, the first repeater, Bluetooth, and
-/// the file given with `--firmware`.
-struct World {
-    companions: &'static [&'static str],
-    change: fn(&mut Repeater, &mut Bluetooth),
-    given: Option<&'static str>,
-    newest: &'static str,
-}
-
-impl Default for World {
-    fn default() -> Self {
-        World {
-            companions: &["Pocket"],
-            change: |_, _| {},
-            given: None,
-            newest: FILE,
-        }
-    }
-}
-
-/// The screens and their worker. The worker returns the commands the first
-/// repeater got, and what Bluetooth was asked.
-struct Tui {
-    app: App,
-    commands: Sender<Command>,
-    events: Receiver<Event>,
-    worker: JoinHandle<(Vec<String>, Vec<String>)>,
-    out: PathBuf,
-}
-
-impl Tui {
-    fn new(world: World) -> Self {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let out = std::env::temp_dir().join(format!("terp-tui-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&out);
-        std::fs::create_dir_all(&out).unwrap();
-        let (commands, asked) = channel();
-        let (tell, events) = channel();
-        let folder = out.clone();
-        let worker = std::thread::spawn(move || {
-            let mut first = repeater("Tower", KEY_A);
-            first.ota = Some("OTA: rebooting into the bootloader".into());
-            let mut air = Bluetooth {
-                version: NEW.into(),
-                ..Default::default()
-            };
-            (world.change)(&mut first, &mut air);
-            let mesh = Mesh::new(vec![first, repeater("Bridge", KEY_B)].into());
-            air.mesh = Some(mesh.clone());
-            let mut fake = Fake {
-                companions: world.companions.iter().map(|c| (*c).to_owned()).collect(),
-                mesh: mesh.clone(),
-                air,
-            };
-            let package = |name: &str| (name.to_owned(), vec![0; 1000], vec![0; 14]);
-            let given = world.given.map(package);
-            work(
-                &mut fake,
-                &mut |board, _| {
-                    assert_eq!(board, "RAK4631");
-                    Ok(package(world.newest))
-                },
-                given.as_ref(),
-                &folder,
-                &asked,
-                &tell,
-            );
-            let commands = mesh.borrow()[0].commands.clone();
-            (commands, fake.air.calls)
-        });
-        commands.send(Command::Scan).unwrap();
-        Tui {
-            app: App::default(),
-            commands,
-            events,
-            worker,
-            out,
-        }
-    }
-
-    fn draw(&self, width: u16, height: u16) -> (Vec<String>, Vec<(Rect, usize)>) {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        let mut hits = Vec::new();
-        terminal
-            .draw(|frame| hits = draw::draw(frame, &self.app))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
-        let lines = (0..height)
-            .map(|y| {
-                let line: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
-                line.trim_end().to_owned()
-            })
-            .collect();
-        (lines, hits)
-    }
-
-    /// The screen at 80x24. Also draws it on small ones, which mustn't panic.
-    fn screen(&self) -> String {
-        for (width, height) in SMALL {
-            self.draw(width, height);
-        }
-        self.draw(80, 24).0.join("\n")
-    }
-
-    /// Takes events until the screen shows `text`.
-    fn until(&mut self, text: &str) -> String {
-        loop {
-            let screen = self.screen();
-            if screen.contains(text) {
-                return screen;
-            }
-            let event = self
-                .events
-                .recv_timeout(Duration::from_secs(20))
-                .unwrap_or_else(|_| panic!("no '{text}' on:\n{screen}"));
-            self.app.event(event);
-        }
-    }
-
-    fn send(&mut self, command: Option<Command>) {
-        if let Some(command) = command {
-            self.commands.send(command).unwrap();
-        }
-    }
-
-    fn press(&mut self, code: KeyCode) {
-        let command = self.app.key(code.into());
-        self.send(command);
-    }
-
-    fn ctrl_c(&mut self) {
-        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        let command = self.app.key(key);
-        self.send(command);
-    }
-
-    fn typing(&mut self, text: &str) {
-        text.chars().for_each(|c| self.press(KeyCode::Char(c)));
-    }
-
-    /// Clicks on the line that shows `text`.
-    fn click(&mut self, text: &str) {
-        let (lines, hits) = self.draw(80, 24);
-        let row = lines
-            .iter()
-            .rposition(|l| l.contains(text))
-            .unwrap_or_else(|| panic!("no '{text}' to click on:\n{}", lines.join("\n")));
-        let mouse = MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: 3,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        };
-        let command = self.app.mouse(mouse, &hits);
-        self.send(command);
-    }
-
-    /// Up to the password screen of Tower.
-    fn open_password(&mut self) {
-        self.until("Scan again");
-        self.press(KeyCode::Enter);
-        self.until("Filter:");
-        self.typing("tow");
-        self.press(KeyCode::Enter);
-        self.until("Admin password");
-    }
-
-    fn log_in(&mut self, password: &str) {
-        self.open_password();
-        self.typing(password);
-        self.press(KeyCode::Enter);
-    }
-
-    fn files(&self) -> Vec<String> {
-        std::fs::read_dir(&self.out)
-            .unwrap()
-            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
-            .collect()
-    }
-
-    /// Ends the worker: what the repeater got, and what Bluetooth did.
-    fn end(self) -> (Vec<String>, Vec<String>) {
-        drop(self.commands);
-        let result = self.worker.join().unwrap();
-        let _ = std::fs::remove_dir_all(&self.out);
-        result
-    }
-}
 
 fn sent_ota(commands: &[String]) -> usize {
     commands.iter().filter(|c| *c == "ota start").count()
@@ -256,6 +35,10 @@ fn updates_a_repeater_with_the_keyboard() {
     assert!(password.contains("******") && !password.contains("secret"));
     tui.press(KeyCode::Enter);
     assert!(tui.screen().contains("Logging in"));
+    let menu = tui.until("> Status");
+    assert!(menu.contains("  Update"), "{menu}");
+    tui.press(KeyCode::Down);
+    tui.press(KeyCode::Enter);
     tui.until("Question 1 of");
     let confirm = tui.until("Update Tower?");
     for line in [
@@ -307,6 +90,8 @@ fn updates_a_repeater_with_the_mouse_and_a_given_file() {
     assert_eq!(tui.app.screen, Screen::Password);
     tui.typing("secret");
     tui.click("Log in");
+    tui.until("> Status");
+    tui.click("Update");
     tui.until("Update Tower?");
     tui.click("Update");
     tui.until("Close");
@@ -342,8 +127,9 @@ fn a_wrong_password_goes_back_to_the_repeaters() {
     tui.press(KeyCode::Enter);
     assert!(tui.screen().contains("Choose the repeater"));
     assert!(tui.files().is_empty());
-    let (commands, air) = tui.end();
-    assert!(commands.is_empty() && air.is_empty());
+    let (asked, air) = tui.end();
+    assert_eq!(asked, ["login"]);
+    assert!(air.is_empty());
 }
 
 #[test]
@@ -366,7 +152,7 @@ fn a_wrong_board_or_low_battery_is_refused_before_ota_start() {
     ];
     for (world, words) in worlds {
         let mut tui = Tui::new(world);
-        tui.log_in("secret");
+        tui.choose_update();
         let failed = tui.until("Close");
         assert!(failed.contains(words), "{failed}");
         assert!(!failed.contains("Update Tower?"));
@@ -380,10 +166,10 @@ fn a_wrong_board_or_low_battery_is_refused_before_ota_start() {
 fn cancelling_sends_no_ota_start() {
     for cancel in [&[KeyCode::Down, KeyCode::Enter][..], &[KeyCode::Esc]] {
         let mut tui = Tui::new(World::default());
-        tui.log_in("secret");
+        tui.choose_update();
         tui.until("Update Tower?");
         cancel.iter().for_each(|&key| tui.press(key));
-        tui.until("Filter:");
+        tui.until("> Status");
         let (commands, air) = tui.end();
         assert_eq!(sent_ota(&commands), 0);
         assert!(air.is_empty());
@@ -393,10 +179,10 @@ fn cancelling_sends_no_ota_start() {
 #[test]
 fn escape_stops_the_reading() {
     let mut tui = Tui::new(World::default());
-    tui.log_in("secret");
+    tui.choose_update();
     tui.press(KeyCode::Esc);
     assert!(tui.screen().contains("Stopping"));
-    tui.until("Filter:");
+    tui.until("> Status");
     assert!(tui.files().len() <= 1);
     let (commands, air) = tui.end();
     assert_eq!(sent_ota(&commands), 0);
@@ -409,7 +195,7 @@ fn a_failed_transfer_says_what_to_do() {
         change: |_, air| air.fails = true,
         ..Default::default()
     });
-    tui.log_in("secret");
+    tui.choose_update();
     tui.until("Update Tower?");
     tui.press(KeyCode::Enter);
     let failed = tui.until("> Back");
@@ -431,7 +217,7 @@ const DUTCH: fn(&mut Repeater, &mut Bluetooth) = |r, _| {
 
 /// Confirms the update, and returns the last screen.
 fn updated(tui: &mut Tui) -> String {
-    tui.log_in("secret");
+    tui.choose_update();
     tui.until("Update Tower?");
     tui.press(KeyCode::Enter);
     tui.until("> Close")
@@ -478,7 +264,7 @@ fn differing_settings_are_to_check_and_not_a_failed_update() {
 #[test]
 fn an_update_is_only_stopped_when_asked_twice() {
     let mut tui = Tui::new(World::default());
-    tui.log_in("secret");
+    tui.choose_update();
     tui.until("Update Tower?");
     tui.press(KeyCode::Enter);
     // No events taken, so it stays on the update screen.

@@ -56,13 +56,13 @@ Updating to a newer version of Terp keeps the settings. An older version, or [MC
 
 `terp nearby` reads a repeater over the mesh through your companion radio, and saves its settings on your computer before an update. Within Bluetooth reach of an nRF board it also installs the update. Install [`terp`](commands.md#from-the-command-line) first.
 
-To update without options to know, run `terp` on its own, within Bluetooth reach of the repeater:
+To update without options to know, or to see how a repeater is doing, run `terp` on its own:
 
 ```sh
 terp
 ```
 
-It opens one screen per step: choose your companion radio, choose the repeater (type to filter), type its admin password, and after it has read the repeater, confirm with "Update". It takes the newest firmware for the board, updates it over Bluetooth and checks it as `nearby --firmware` does, with the settings saved in the current folder. When the new firmware runs but some settings differ, it says so and lists them. Arrow keys and Enter or the mouse choose, and Esc goes back. Once the update has started, Esc and Ctrl-C ask before they stop it. Close the MeshCore app first. To install a file instead, run `terp tui --firmware terp-rak4631-<version>-dfu-ota.zip`. It needs the companion on Bluetooth. This has only run against a simulated companion, repeater and Bluetooth, not yet on a real radio.
+It opens one screen per step: choose your companion radio, choose the repeater (type to filter), type its admin password, and choose "Status" or "Update". "Status" shows [how the repeater is doing](install.md#how-a-repeater-is-doing) and works from anywhere on the mesh; "Refresh" asks again and "Details" asks more. "Update" needs Bluetooth reach of the repeater. After it has read the repeater, confirm with "Update". It takes the newest firmware for the board, updates it over Bluetooth and checks it as `nearby --firmware` does, with the settings saved in the current folder. When the new firmware runs but some settings differ, it says so and lists them. Arrow keys and Enter or the mouse choose, and Esc goes back. Once the update has started, Esc and Ctrl-C ask before they stop it. Close the MeshCore app first. To install a file instead, run `terp tui --firmware terp-rak4631-<version>-dfu-ota.zip`. It needs the companion on Bluetooth. This has only run against a simulated companion, repeater and Bluetooth, not yet on a real radio.
 
 `terp nearby` does the same from one command, and can also only read:
 
@@ -83,6 +83,26 @@ terp nearby "Tower" --firmware terp-rak4631-<version>-dfu-ota.zip
 After the settings are saved it sends `ota start`, or `start ota` on the official firmware, finds the board's bootloader over Bluetooth and sends the file. It sends a broken-off transfer again, with at most five tries. Then it logs in again and checks the version, the public key and the settings. After the official firmware or Dutch MeshCore it compares only the settings that both have. Heltec boards are not updated this way: use [Wi-Fi](install.md#heltec-v3-v4-and-wsl3).
 
 It stops before `ota start` when the file is damaged or for another board, the battery is under 3.6 V, Bluetooth doesn't work, or another board nearby already waits for an update. It also stops when two boards wait and it can't tell which is the repeater: the official firmware gives its Bluetooth address, Terp doesn't yet, and macOS doesn't show addresses at all. A board that stops in its bootloader, or waits after `start ota`, waits for the file: send it with `terp update --bluetooth`, the nRF Device Firmware Update app, or over USB. The bootloader should be [OTAFIX](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX), which waits again after a failed transfer; it warns when it can't tell. This has only run against a simulated companion, repeater and bootloader, not yet on a real board.
+
+### How a repeater is doing
+
+To check a repeater that is up, without saving or changing anything:
+
+```sh
+terp nearby "Tower" --status
+```
+
+It logs in with the admin password and shows the version, uptime, battery, noise floor, the signal of the last packet, how many packets were received and sent, duplicates, receive errors, the send queue, and the airtime, also as a share of the uptime. Older firmware sends fewer numbers, and those are left out.
+
+When something seems wrong, or to ask for help, add `--details`, and copy what it prints:
+
+```sh
+terp nearby "Tower" --status --details
+```
+
+On Terp it asks the [self-test](commands.md#testing-on-a-usb-cable), the neighbours, what was resent, filtered and refused, the battery and duty cycle gates, the room and the clock, and shows each answer under its heading. The official firmware and Dutch MeshCore are asked for the neighbours and the clock. The neighbours come newest heard first, each with its name, or the start of its key when your companion doesn't know it, how long ago it was heard and the SNR. The text names your repeater's neighbours, so look through it before you post it.
+
+Nothing is asked until you ask, and no history is kept. This has only run against a simulated companion and repeater, not yet on a real radio.
 
 ## First settings
 

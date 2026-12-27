@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use crate::bluetooth::{Advert, CompanionLink, Radio};
 use crate::companion::{Companion, Contact, Transport};
 use crate::firmware;
-use crate::nearby::{self, Air, Firmware, Progress, Reading, Request, Stamp, command};
+use crate::nearby::{self, Air, Firmware, Login, Progress, Reading, Request, Stamp, command};
 
 /// What the screens ask for.
 pub(super) enum Command {
@@ -15,11 +15,17 @@ pub(super) enum Command {
     Scan,
     /// Connects to one of those found, and gets its contacts.
     Connect(usize),
-    /// Logs in on the repeater with this key, and reads it.
-    Read { key: String, password: String },
+    /// Logs in on the repeater with this key.
+    Login { key: String, password: String },
+    /// Asks its statistics.
+    Status,
+    /// Asks what helps to find a fault.
+    Details,
+    /// Reads it, and updates it once confirmed.
+    Update,
     /// The answer to [`Event::Confirm`].
     Go(bool),
-    /// Stops a reading.
+    /// Stops what takes questions.
     Stop,
 }
 
@@ -27,6 +33,11 @@ pub(super) enum Command {
 pub(super) enum Event {
     Companions(Result<Vec<String>, String>),
     Repeaters(Result<Vec<Contact>, String>),
+    LoggedIn(Result<(), String>),
+    /// The lines of [`nearby::status`].
+    Status(Result<Vec<String>, String>),
+    /// The lines of [`nearby::details`].
+    Details(Result<Vec<String>, String>),
     /// A line that `terp nearby` would print.
     Say(String),
     Progress(Progress),
@@ -125,6 +136,23 @@ impl nearby::Screen for Follow<'_, '_> {
     }
 }
 
+const LOST: &str = "Lost the connection to the companion.";
+
+/// [`nearby::status`] or [`nearby::details`].
+type Ask<T> = fn(
+    &mut Companion<T>,
+    &mut Login,
+    &mut dyn FnMut(&str),
+    &mut dyn nearby::Screen,
+) -> Result<Vec<String>, String>;
+
+/// Ends the login, if there is one.
+fn leave<T: Transport>(companion: &mut Option<Companion<T>>, login: &mut Option<Login>) {
+    if let (Some(companion), Some(login)) = (companion, login.take()) {
+        nearby::logout(companion, &login);
+    }
+}
+
 /// Runs until the screens are gone. The settings are saved in `out`.
 pub(super) fn work<H: Hardware>(
     hardware: &mut H,
@@ -135,9 +163,21 @@ pub(super) fn work<H: Hardware>(
     events: &Sender<Event>,
 ) {
     let mut companion: Option<Companion<H::Link>> = None;
+    // The key and password of the chosen repeater, and its login while it lasts.
+    let mut chosen: Option<(String, String)> = None;
+    let mut login: Option<Login> = None;
+    let mut say = |text: &str| {
+        let _ = events.send(Event::Say(text.to_owned()));
+    };
     while let Ok(command) = commands.recv() {
+        let mut follow = Follow {
+            commands,
+            events,
+            newest: &mut *newest,
+        };
         let event = match command {
             Command::Scan => {
+                leave(&mut companion, &mut login);
                 companion = None;
                 Event::Companions(hardware.scan())
             }
@@ -152,31 +192,72 @@ pub(super) fn work<H: Hardware>(
                     })
                     .map_err(|e| format!("Can't reach the companion: {e}")),
             ),
-            Command::Read { key, password } => {
-                let mut follow = Follow {
-                    commands,
-                    events,
-                    newest: &mut *newest,
+            Command::Login { key, password } => {
+                leave(&mut companion, &mut login);
+                let result = match &mut companion {
+                    Some(companion) => {
+                        nearby::login(companion, &key, &mut |_| password.clone(), &mut say)
+                    }
+                    None => Err(LOST.into()),
                 };
-                let request = Request {
-                    repeater: &key,
-                    out,
-                    firmware: firmware.cloned(),
+                chosen = Some((key, password));
+                Event::LoggedIn(result.map(|on| login = Some(on)))
+            }
+            command @ (Command::Status | Command::Details) => {
+                let details = matches!(command, Command::Details);
+                let ask: Ask<H::Link> = if details {
+                    nearby::details
+                } else {
+                    nearby::status
                 };
-                let result = match (&mut companion, hardware.air()) {
-                    (None, _) => Err("Lost the connection to the companion.".into()),
-                    (_, Err(e)) => Err(e),
-                    (Some(companion), Ok(air)) => nearby::run(
-                        companion,
-                        &request,
-                        &mut |_| password.clone(),
-                        &mut |text| {
-                            let _ = events.send(Event::Say(text.to_owned()));
-                        },
-                        air,
-                        &Stamp::now(),
-                        &mut follow,
-                    ),
+                let result = match (&mut companion, &chosen) {
+                    (Some(companion), Some((key, password))) => {
+                        // Logs in again after an update or a question that failed.
+                        let on = match login.take() {
+                            Some(on) => Ok(on),
+                            None => {
+                                nearby::login(companion, key, &mut |_| password.clone(), &mut say)
+                            }
+                        };
+                        on.and_then(|mut on| {
+                            let lines = ask(companion, &mut on, &mut say, &mut follow);
+                            match lines {
+                                Ok(_) => login = Some(on),
+                                Err(_) => nearby::logout(companion, &on),
+                            }
+                            lines
+                        })
+                    }
+                    _ => Err(LOST.into()),
+                };
+                if details {
+                    Event::Details(result)
+                } else {
+                    Event::Status(result)
+                }
+            }
+            Command::Update => {
+                // The update logs in and out itself.
+                leave(&mut companion, &mut login);
+                let result = match (&mut companion, &chosen, hardware.air()) {
+                    (Some(companion), Some((key, password)), Ok(air)) => {
+                        let request = Request {
+                            repeater: key,
+                            out,
+                            firmware: firmware.cloned(),
+                        };
+                        nearby::run(
+                            companion,
+                            &request,
+                            &mut |_| password.clone(),
+                            &mut say,
+                            air,
+                            &Stamp::now(),
+                            &mut follow,
+                        )
+                    }
+                    (_, _, Err(e)) => Err(e),
+                    _ => Err(LOST.into()),
                 };
                 Event::Finished(result)
             }
@@ -187,4 +268,5 @@ pub(super) fn work<H: Hardware>(
             break;
         }
     }
+    leave(&mut companion, &mut login);
 }
