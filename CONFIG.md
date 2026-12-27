@@ -342,6 +342,10 @@ the repeater's commands there. Access rules for `admin` and `deny` also hold for
 read-only password and rule are only for the repeater. A new room
 password, or a change of `room.read.only`, logs everyone but admins out.
 
+Someone who doesn't receive the advert can add the room with its public key, which `get room.key`
+shows. As a link or QR code for the app that is
+`meshcore://contact/add?name=<name>&public_key=<key>&type=3`, with `+` for each space in the name.
+
 `room.post <text>` posts as the room itself. `get room.status` shows, for example,
 `> open, key 1a2b3c4d, members 3, posts 12, received 5, sent 9`: how many are logged in, how many
 posts it has, and how many it received and sent since startup.
