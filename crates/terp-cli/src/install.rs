@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::commands::Outcome;
 use crate::console::Console;
-use crate::{ble_dfu, bluetooth, firmware, package, update};
+use crate::{ble_dfu, bluetooth, firmware, new_board, package, update};
 
 /// A console on a USB cable.
 pub type Usb = Console<Box<dyn serialport::SerialPort>>;
@@ -79,13 +79,19 @@ fn check_ours(version: &str) -> Result<(), String> {
     )
 }
 
-/// Over USB: read, restart into update mode, send, check. Without a file it
+/// Over USB: read, restart into update mode, send, check. To a board that is
+/// in update mode already, such as after a broken-off update, it only sends.
+/// Without a file it
 /// takes the newest firmware for the board. Writes what happens to `out`.
 pub fn over_usb(
     port: &str,
     file: Option<&Path>,
     mut out: &mut dyn Write,
 ) -> Result<Outcome, String> {
+    if let Some(boards) = new_board::waiting(port) {
+        return finish(port, boards, file, out);
+    }
+    let others = others(Some(port));
     let mut console = open(port)?;
     let before = update::snapshot(&mut console)?;
     check_ours(&before.version)?;
@@ -95,11 +101,44 @@ pub fn over_usb(
     say!(out, "Now:     {}", before.version);
     say!(out, "Restarting into update mode.");
     update::touch(port);
-    let boot = update::wait_for_port(ports, Duration::from_secs(15))?;
+    let boot = update::wait_for_port(&others, ports, Duration::from_secs(15))?;
     show!(out, "Sending {} bytes: ", package.bin.len());
     update::send(&boot, &package, &mut out)?;
     say!(out, "Sent. Waiting for the repeater to start.");
-    check_after(before, out)
+    check_after(before, &others, out)
+}
+
+/// Sends the named file to one of `boards` that waits in update mode on `port`.
+fn finish(
+    port: &str,
+    boards: &[&str],
+    file: Option<&Path>,
+    mut out: &mut dyn Write,
+) -> Result<Outcome, String> {
+    if file.is_none() {
+        return Err(
+            "The board is in update mode, where it can't say which one it is. Name the file."
+                .into(),
+        );
+    }
+    let package = read_package(file, None, out)?;
+    let name = file.and_then(Path::file_name).and_then(|n| n.to_str());
+    if let Some(board) = name.and_then(crate::nearby::board_of)
+        && !boards.contains(&board)
+    {
+        return Err(format!(
+            "The file is for a {board}, but this board is a {}.",
+            boards.join(" or ")
+        ));
+    }
+    say!(out, "The board is in update mode already.");
+    show!(out, "Sending {} bytes: ", package.bin.len());
+    update::send(port, &package, &mut out)?;
+    say!(
+        out,
+        "Sent. The repeater starts now. Its key and settings were not compared."
+    );
+    Ok(Outcome::Done)
 }
 
 /// Over Bluetooth. With a cable, `ota start` goes over it,
@@ -109,6 +148,7 @@ pub fn over_bluetooth(
     file: Option<&Path>,
     out: &mut dyn Write,
 ) -> Result<Outcome, String> {
+    let others = others(port);
     let mut console = port.map(open).transpose()?;
     let package = read_package(file, console.as_mut(), out)?;
     let before = match console {
@@ -169,14 +209,18 @@ pub fn over_bluetooth(
     }
     say!(out, "Sent. Waiting for the repeater to start.");
     match before {
-        Some(before) => check_after(before, out),
+        Some(before) => check_after(before, &others, out),
         None => Ok(Outcome::Done),
     }
 }
 
 /// Waits for the repeater on USB and compares it with `before`.
-fn check_after(before: update::Snapshot, out: &mut dyn Write) -> Result<Outcome, String> {
-    let back = update::wait_for_port(ports, Duration::from_secs(30))?;
+fn check_after(
+    before: update::Snapshot,
+    others: &[String],
+    out: &mut dyn Write,
+) -> Result<Outcome, String> {
+    let back = update::wait_for_port(others, ports, Duration::from_secs(30))?;
     // Its console takes a moment longer than its port.
     std::thread::sleep(Duration::from_secs(2));
     let after = update::snapshot(&mut open(&back)?)
@@ -195,6 +239,13 @@ fn check_after(before: update::Snapshot, out: &mut dyn Write) -> Result<Outcome,
         say!(out, "{line}");
     }
     Ok(Outcome::Refused)
+}
+
+/// The ports besides the board's own, such as a companion radio's.
+pub(crate) fn others(port: Option<&str>) -> Vec<String> {
+    let mut all = ports();
+    all.retain(|other| Some(other.as_str()) != port);
+    all
 }
 
 /// The ports that look like a repeater on USB.

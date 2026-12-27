@@ -40,7 +40,7 @@ terp switch rak4631        # from the official firmware to Terp, with a backup
 terp nearby "Tower"                       # read a repeater over the mesh, through a companion
 ```
 
-`update` restarts the board into its update mode, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again finishes the job.
+`update` restarts the board into its update mode, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again with the name of the file finishes the job, without the comparison.
 
 `switch` is for a repeater with the official firmware: see [With the desktop app](switch.md#with-the-desktop-app). `update` refuses that one, as it makes no backup.
 
