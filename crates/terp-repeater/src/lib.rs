@@ -4,6 +4,7 @@
 extern crate alloc;
 
 pub mod app;
+pub mod failed_starts;
 pub mod memory;
 pub mod platform;
 pub mod watchdog;

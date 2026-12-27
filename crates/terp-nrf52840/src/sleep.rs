@@ -42,12 +42,38 @@ pub async fn check_startup_voltage(
 }
 
 fn start_watchdog(wdt: Peri<'static, WDT>) -> WatchdogHandle {
-    let mut config = Config::default();
-    config.timeout_ticks = (TIMEOUT.as_secs() * 32_768) as u32;
-    let (mut watchdog, [handle]) = Watchdog::try_new(wdt, config)
+    let (mut watchdog, [handle]) = Watchdog::try_new(wdt, watchdog_config())
         .unwrap_or_else(|_| panic!("Incompatible running watchdog configuration"));
     watchdog.disable_interrupt();
     handle
+}
+
+fn watchdog_config() -> Config {
+    let mut config = Config::default();
+    config.timeout_ticks = (TIMEOUT.as_secs() * 32_768) as u32;
+    config
+}
+
+/// Waits for the reset of another firmware's watchdog, such as Dutch MeshCore's
+/// or Meshtastic's, when one still runs: it can't be fed on this firmware's
+/// schedule. That reset must not look like a hang, so a soft reset comes first:
+/// RESETREAS keeps it, and it leaves the watchdog running.
+pub(crate) fn wait_out_other_watchdog() {
+    // SAFETY: nothing else uses the watchdog this early.
+    let wdt = unsafe { WDT::steal() };
+    if Config::try_new(&wdt).is_some() && Watchdog::try_new::<_, 1>(wdt, watchdog_config()).is_err()
+    {
+        defmt::error!("Another watchdog is running, waiting for its reset");
+        // Not set after an update from Dutch MeshCore, which jumps to the
+        // bootloader, as the bootloader does to this firmware.
+        if !POWER.resetreas().read().sreq() {
+            cortex_m::peripheral::SCB::sys_reset();
+        }
+        // Busy, as it may pause while the core sleeps.
+        loop {
+            core::hint::spin_loop();
+        }
+    }
 }
 
 pub async fn enter(
@@ -56,6 +82,9 @@ pub async fn enter(
     battery: &mut impl Battery,
     mut watchdog: Option<&mut WatchdogHandle>,
 ) -> ! {
+    // Sleeping ends in a restart on purpose. Nothing is written to flash here,
+    // as this can run before the earlier settings are taken over.
+    crate::boot::clear_count();
     CLOCK.tasks_hfclkstop().write_value(1);
     POWER.tasks_lowpwr().write_value(1);
     match request {

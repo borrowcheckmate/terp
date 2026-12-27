@@ -1,6 +1,7 @@
 mod coredump;
 mod flash;
 mod posts;
+mod proven;
 
 use super::{old::options, *};
 use crate::app::{

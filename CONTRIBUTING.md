@@ -99,8 +99,8 @@ run has the current ones.
 | Boards | Firmware | Our limit | Space on the board |
 | --- | --- | --- | --- |
 | Heltec v3, v4, WSL3 | 1648 KiB | 1850 KiB | 2048 KiB |
-| RAK4631, Heltec T096 | 625 KiB | 715 KiB | 788 KiB |
-| Solar P1, XIAO nRF52840 | 624 KiB | 715 KiB | 784 KiB |
+| RAK4631, Heltec T096 | 625 KiB | 715 KiB | 784 KiB |
+| Solar P1, XIAO nRF52840 | 624 KiB | 715 KiB | 780 KiB |
 
 The limits are `max_kib` in `.github/workflows/check-firmware.yml`. Make room before raising one, and explain a raise in the PR.
 

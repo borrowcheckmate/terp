@@ -12,6 +12,7 @@ use terp_repeater::{
 };
 
 pub mod battery;
+pub mod boot;
 pub mod gps_port;
 pub mod sensors;
 pub mod sleep;
@@ -107,6 +108,7 @@ impl Platform for NrfPlatform {
     }
 
     fn reboot(&self) -> ! {
+        boot::proven();
         cortex_m::peripheral::SCB::sys_reset()
     }
 
