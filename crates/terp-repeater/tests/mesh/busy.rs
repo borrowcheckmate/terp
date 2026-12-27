@@ -4,7 +4,7 @@ use crate::{
     group_text, in_region, load,
     sim::{Firmware, Mesh},
 };
-use terp_protocol::{HashSize, Packet, Path, PayloadKind, RoutePath};
+use terp_protocol::{HashSize, Packet, Path, Payload, PayloadKind, RoutePath};
 use terp_repeater::app::config::AppConfig;
 
 fn sent(mesh: &Mesh, node: usize, kind: PayloadKind) -> usize {
@@ -85,6 +85,28 @@ fn direct_message_spam_straight_from_a_phone_gets_a_small_part() {
     repeated(0..60);
     let later = repeated(60..180);
     assert!(later <= 8, "{later}");
+}
+
+#[test]
+fn a_phone_that_floods_one_conversation_does_not_silence_another() {
+    let mut mesh = Mesh::running(&[Firmware::OursDutch], &[(1, 0)], 1);
+    let repeated = |mesh: &Mesh, hash: u8| {
+        let of = |packet: &&Packet| matches!(&packet.payload, Payload::TextMessage(text) if text.source_hash == hash);
+        mesh.sent_by(0).iter().filter(of).count()
+    };
+    // One a second for four minutes, next to one every 20 seconds.
+    let mut at_start = 0;
+    for second in 0..240u32 {
+        if second == 60 {
+            at_start = repeated(&mesh, 1);
+        }
+        let hash = if second % 20 == 10 { 2 } else { 1 };
+        mesh.inject(&load::direct_message_between(hash, hash, b'D', second));
+        mesh.run_ms(1_000);
+    }
+    let (spam, others) = (repeated(&mesh, 1) - at_start, repeated(&mesh, 2));
+    assert!(others >= 11, "{others} of 12");
+    assert!(spam <= 15, "{spam}");
 }
 
 fn flood_direct_messages(mesh: &mut Mesh, count: u32) -> usize {

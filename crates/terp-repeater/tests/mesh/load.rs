@@ -164,9 +164,13 @@ pub fn public_junk(id: u32) -> Vec<u8> {
 
 /// A flooded direct message that no other call gives, with as much text as `message`.
 pub fn direct_message(kind: u8, id: u32) -> Vec<u8> {
+    let [to, from, ..] = id.wrapping_mul(0x9e37_79b9).to_le_bytes();
+    direct_message_between(to, from, kind, id)
+}
+
+pub fn direct_message_between(destination_hash: u8, source_hash: u8, kind: u8, id: u32) -> Vec<u8> {
     let mut ciphertext = vec![kind; 32];
     ciphertext[1..5].copy_from_slice(&id.to_le_bytes());
-    let [destination_hash, source_hash, ..] = id.wrapping_mul(0x9e37_79b9).to_le_bytes();
     flood(Payload::TextMessage(DirectEncryptedPayload {
         destination_hash,
         source_hash,
