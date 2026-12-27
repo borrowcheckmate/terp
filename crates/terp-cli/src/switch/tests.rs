@@ -115,6 +115,7 @@ fn values_as_a_real_rak4631_gave_them_are_the_same() {
     assert!(same("flood.max.unscoped", "64", "63"));
     assert!(!same("flood.max.unscoped", "8", "63"));
     assert!(!same("dutycycle", "50.0%", "10"));
+    assert!(same("dutycycle", "10.0% (auto)", "10"));
 }
 
 #[test]

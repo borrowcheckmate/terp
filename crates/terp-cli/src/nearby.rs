@@ -265,6 +265,23 @@ impl<T: Transport> Session<'_, T> {
             .map(|v| v.trim().to_owned()))
     }
 
+    fn filters(&mut self, settings: &mut BTreeMap<String, String>) -> Result<(), String> {
+        for name in FILTERS {
+            if let Some(value) = self.value(&format!("filter {name}"))? {
+                settings.insert(format!("filter {name}"), value);
+            }
+        }
+        if let Some(watched) = self.value("filter watch")? {
+            // Public is always watched; the rest is shown as a comma list.
+            let list: Vec<&str> = watched
+                .split(',')
+                .filter(|c| !c.is_empty() && *c != "Public")
+                .collect();
+            settings.insert("filter watch".into(), list.join(","));
+        }
+        Ok(())
+    }
+
     fn read(&mut self) -> Result<Reading, String> {
         let board = self.ask("board")?;
         let mut version = self.ask("ver")?;
@@ -288,18 +305,9 @@ impl<T: Transport> Session<'_, T> {
                 settings.insert(key.to_owned(), value);
             }
         }
-        for name in FILTERS {
-            if let Some(value) = self.value(&format!("filter {name}"))? {
-                settings.insert(format!("filter {name}"), value);
-            }
-        }
-        if let Some(watched) = self.value("filter watch")? {
-            // Public is always watched; the rest is shown as a comma list.
-            let list: Vec<&str> = watched
-                .split(',')
-                .filter(|c| !c.is_empty() && *c != "Public")
-                .collect();
-            settings.insert("filter watch".into(), list.join(","));
+        // Other firmware answers `filter` with text that can't be written back.
+        if is_ours(&version) {
+            self.filters(&mut settings)?;
         }
         let mut battery = None;
         for _ in 0..ASKS {
@@ -422,6 +430,22 @@ fn read<T: Transport, R>(
     result
 }
 
+/// Whether `key` changed. After another firmware only what both have counts,
+/// by its meaning, as each writes values its own way.
+fn differs(before: &Reading, after: &Reading, key: &str) -> bool {
+    let (old, new) = (before.settings.get(key), after.settings.get(key));
+    if is_ours(before.detail("version")) {
+        return old != new;
+    }
+    // Both firmwares have their own thresholds, which do nothing while it is off.
+    let gate_off = |r: &Reading| r.settings.get("dc.gate").is_some_and(|v| v == "off");
+    if key.starts_with("dc.gate.") && gate_off(before) && gate_off(after) {
+        return false;
+    }
+    old.zip(new)
+        .is_some_and(|(old, new)| !crate::switch::same(key, old, new))
+}
+
 /// Stops unless the repeater runs the new firmware with the same settings.
 fn compare(
     before: &Reading,
@@ -445,10 +469,7 @@ fn compare(
         .keys()
         .chain(after.settings.keys())
         .collect();
-    let changed: Vec<&&String> = keys
-        .iter()
-        .filter(|k| before.settings.get(**k) != after.settings.get(**k))
-        .collect();
+    let changed: Vec<&&String> = keys.iter().filter(|k| differs(before, after, k)).collect();
     for key in &changed {
         let show = |r: &Reading| {
             r.settings
@@ -464,7 +485,11 @@ fn compare(
             changed.len()
         ));
     }
-    say("Same public key and settings as before.");
+    say(if is_ours(before.detail("version")) {
+        "Same public key and settings as before."
+    } else {
+        "Same public key, and the same settings where both firmwares have them."
+    });
     Ok(())
 }
 
