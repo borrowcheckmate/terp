@@ -28,12 +28,14 @@ pub fn check_start() {
         |value| count.write(|w| w.set_gpregret(value)),
         || failed_starts::is_proven(&mut flash(), proven_page(), VERSION),
     );
-    if start == Start::Update {
-        POWER
+    match start {
+        Start::Run => return,
+        Start::Reset => {}
+        Start::Update => POWER
             .gpregret()
-            .write(|w| w.set_gpregret(DFU_MAGIC_OTA_RESET));
-        cortex_m::peripheral::SCB::sys_reset()
+            .write(|w| w.set_gpregret(DFU_MAGIC_OTA_RESET)),
     }
+    cortex_m::peripheral::SCB::sys_reset()
 }
 
 /// Marks this firmware as working, after a passed check or before a restart on
