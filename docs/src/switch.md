@@ -98,6 +98,8 @@ The page keeps nothing in the browser unless you turn on "Keep the backup in thi
 
 To go back to the official firmware later, install it again and give it the backup with `set prv.key`.
 
+On nRF boards, a new Terp that keeps crashing [goes to Bluetooth update mode](install.md#nrf-boards), where you can send the official firmware from nearby.
+
 ## With the desktop app
 
 [`terp-desktop`](commands.md#in-a-window) and `terp switch <board>` do it in one go over USB, without a browser. `terp switch` has been tested on a RAK4631 with official v1.19.0. **It has never been tried on a Heltec board.**
