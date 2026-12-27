@@ -155,7 +155,7 @@ pub fn over_bluetooth(
         });
         match result {
             Ok(()) => break,
-            Err(e) if attempt < 3 => {
+            Err(e) if attempt < ble_dfu::TRIES => {
                 say!(out, "{e} Trying again.");
                 attempt += 1;
                 std::thread::sleep(Duration::from_secs(1));
