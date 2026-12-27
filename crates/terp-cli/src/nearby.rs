@@ -10,7 +10,7 @@ use crate::companion::{Companion, Contact, REPEATER, Transport};
 
 /// Settings that both firmwares may know. Secrets are left out: they would
 /// end up in a file on this computer.
-pub const SETTINGS: [&str; 53] = [
+pub const SETTINGS: [&str; 56] = [
     "name",
     "radio",
     "tx",
@@ -45,6 +45,9 @@ pub const SETTINGS: [&str; 53] = [
     "wifi.ssid",
     "wifi.telnet",
     "usb.console",
+    "bat.gate",
+    "bat.gate.cut",
+    "bat.gate.resume",
     "lowvoltage.enabled",
     "lowvoltage.sleep",
     "lowvoltage.wake",
@@ -67,7 +70,7 @@ pub const SETTINGS: [&str; 53] = [
 ];
 /// `get` keys deliberately not copied: secrets, what `radio` already holds,
 /// and read-only status. A test checks cli.rs against both lists.
-pub const NOT_COPIED: [&str; 10] = [
+pub const NOT_COPIED: [&str; 11] = [
     "public.key",
     "prv.key",
     "password",
@@ -75,6 +78,7 @@ pub const NOT_COPIED: [&str; 10] = [
     "wifi.pass",
     "freq",
     "status",
+    "bat.gate.status",
     "dc.gate.status",
     "room.password",
     "room.status",

@@ -183,6 +183,8 @@ pub struct AppContext<P, S> {
     packet_errors: AtomicU32,
     battery_level_percent: AtomicU8,
     battery_millivolts: AtomicU16,
+    /// Whether the battery is too low to repeat, see `battery`.
+    battery_holds: Cell<bool>,
     sensor_readings: RefCell<crate::platform::sensors::SensorReadings>,
     gps: Cell<Option<crate::platform::sensors::GpsStatus>>,
     last_rssi: AtomicI16,
@@ -246,6 +248,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             packet_errors: AtomicU32::new(0),
             battery_level_percent: AtomicU8::new(BATTERY_LEVEL_UNKNOWN),
             battery_millivolts: AtomicU16::new(BATTERY_MILLIVOLTS_UNKNOWN),
+            battery_holds: Cell::new(false),
             sensor_readings: RefCell::new(Default::default()),
             gps: Cell::new(None),
             last_rssi: AtomicI16::new(0),
@@ -300,6 +303,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let previous_read_only = String::from(config.read_only_password());
         let previous_intervals = periodic::intervals(&config);
         let previous_lowvoltage = config.lowvoltage();
+        let previous_battery_gate = config.battery_gate();
         let previous_gps = config.gps_enabled();
         let previous_room = config.room().clone();
         update(&mut config)?;
@@ -307,6 +311,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         if lowvoltage.enabled != previous_lowvoltage.enabled
             || lowvoltage.sleep_mv != previous_lowvoltage.sleep_mv
             || lowvoltage.wake_mv != previous_lowvoltage.wake_mv
+            || config.battery_gate() != previous_battery_gate
         {
             self.lowvoltage_changed.signal(());
         }
@@ -1856,6 +1861,9 @@ async fn prepare_forward<P: Platform, S: Storage>(
 ) -> ForwardDecision {
     if !context.with_config(|config| config.repeat_enabled()).await {
         return ForwardDecision::DoNotForward("repeat off");
+    }
+    if context.battery_holds.get() {
+        return ForwardDecision::DoNotForward("battery low");
     }
     if matches!(
         packet.payload.kind(),

@@ -352,6 +352,20 @@ the posts they missed after logging in again. These things differ:
 
 ### Low voltage
 
+Two protections make a battery last, for example on a solar-powered repeater. The first stops
+repeating and stays reachable, the second turns everything off at a lower voltage.
+
+| Command | Default | Accepted values | What it does |
+| --- | --- | --- | --- |
+| `set bat.gate <state>` | `off` | `on`, `off` | Stops passing on packets of others while the battery is low. |
+| `set bat.gate.cut <mV>` | `3400` | `2000`–`30000`, below `bat.gate.resume` | It stops below this. |
+| `set bat.gate.resume <mV>` | `3600` | `2000`–`30000`, above `bat.gate.cut` | It starts again at this. |
+
+It measures once a minute, and stops or starts after three such measurements in a row, so a dip while
+sending does nothing. Logins, commands, telemetry, adverts and the room go on. The defaults are for
+one lithium-ion cell. To raise both, set `bat.gate.resume` first. `get bat.gate.status` shows what it does now, for example
+`> on, holding back, 3350 mV`. The commands are those of the Dutch MeshCore firmware.
+
 Low-voltage protection can help solar-powered repeaters avoid brownouts by putting the repeater into deep sleep when the battery voltage falls below the sleep threshold. It wakes when voltage reaches the wake threshold. 
 
 | Command | Default | Accepted values | What it does |

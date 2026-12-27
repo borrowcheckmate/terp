@@ -1,4 +1,5 @@
-//! Samples the battery for the status screen, telemetry and MQTT.
+//! Samples the battery for the status screen, telemetry and MQTT, and decides
+//! when it is too low to repeat.
 use crate::{
     app::AppContext,
     platform::{Battery, Platform, Storage},
@@ -9,9 +10,71 @@ use embedded_hal_async::delay::DelayNs;
 
 const SAMPLE_INTERVAL_MS: u32 = 60_000;
 const LOW_BATTERY_SAMPLES: u8 = 3;
+/// `bat.gate.cut` and `bat.gate.resume` for one lithium-ion cell, as Dutch MeshCore.
+const DEFAULT_CUT_MV: u16 = 3400;
+const DEFAULT_RESUME_MV: u16 = 3600;
+const GATE_MV: core::ops::RangeInclusive<u16> = 2000..=30_000;
 // TODO: These percentages may not apply to all platforms/batteries.
 const PERCENT_MIN_MV: u16 = 3000;
 const PERCENT_MAX_MV: u16 = 4200;
+
+/// `bat.gate`, `bat.gate.cut` and `bat.gate.resume`: at a low battery the
+/// repeater stops passing on packets of others, as in the Dutch MeshCore
+/// firmware, but still answers its owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatteryGate {
+    pub on: bool,
+    pub cut_mv: u16,
+    pub resume_mv: u16,
+}
+
+impl Default for BatteryGate {
+    fn default() -> Self {
+        Self {
+            on: false,
+            cut_mv: DEFAULT_CUT_MV,
+            resume_mv: DEFAULT_RESUME_MV,
+        }
+    }
+}
+
+impl BatteryGate {
+    pub fn is_valid(self) -> bool {
+        self.cut_mv < self.resume_mv
+            && GATE_MV.contains(&self.cut_mv)
+            && GATE_MV.contains(&self.resume_mv)
+    }
+}
+
+/// Whether the gate holds packets back now.
+#[derive(Clone, Copy, Default)]
+struct Holding {
+    now: bool,
+    /// Samples in a row that say otherwise.
+    against: u8,
+}
+
+impl Holding {
+    fn update(&mut self, gate: BatteryGate, reading: Option<u16>) {
+        if !gate.on {
+            *self = Self::default();
+            return;
+        }
+        let otherwise = if self.now {
+            // A battery that can't be measured must not silence it for good.
+            reading.is_none_or(|mv| mv >= gate.resume_mv)
+        } else {
+            reading.is_some_and(|mv| mv < gate.cut_mv)
+        };
+        self.against = if otherwise { self.against + 1 } else { 0 };
+        if self.against >= LOW_BATTERY_SAMPLES {
+            *self = Self {
+                now: !self.now,
+                against: 0,
+            };
+        }
+    }
+}
 
 pub(crate) async fn run<P, S, B>(
     battery: &mut B,
@@ -25,6 +88,7 @@ pub(crate) async fn run<P, S, B>(
     let mut delay = context.platform.delay();
 
     let mut low_samples = 0;
+    let mut holding = Holding::default();
     loop {
         context.lowvoltage_changed.reset();
         let reading = battery.millivolts().await;
@@ -39,6 +103,12 @@ pub(crate) async fn run<P, S, B>(
                 context.set_battery_millivolts(None);
                 context.set_battery_level_percent(None);
             }
+        }
+
+        let gate = context.with_config(|config| config.battery_gate()).await;
+        holding.update(gate, reading);
+        if context.battery_holds.replace(holding.now) != holding.now {
+            info!("Battery: repeating={}", !holding.now);
         }
 
         let voltage_warning_mv = if lowvoltage_supported {
@@ -101,7 +171,7 @@ fn level_percent(millivolts: u16) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{level_percent, update_low_samples};
+    use super::{BatteryGate, Holding, level_percent, update_low_samples};
 
     #[test]
     fn shutdown_requires_consecutive_valid_low_readings() {
@@ -127,6 +197,51 @@ mod tests {
         assert!(!update_low_samples(&mut count, Some(3400), 3400));
         assert!(!update_low_samples(&mut count, Some(3400), 3400));
         assert!(update_low_samples(&mut count, Some(3400), 3400));
+    }
+
+    #[test]
+    fn the_gate_needs_three_samples_either_way() {
+        let gate = BatteryGate {
+            on: true,
+            ..BatteryGate::default()
+        };
+        let mut holding = Holding::default();
+        let mut after = |readings: &[Option<u16>]| {
+            for reading in readings {
+                holding.update(gate, *reading);
+            }
+            holding.now
+        };
+        // A dip while sending, and the cut itself, change nothing.
+        assert!(!after(&[
+            Some(3300),
+            Some(3300),
+            Some(3400),
+            Some(3300),
+            Some(3300)
+        ]));
+        assert!(after(&[Some(3399)]));
+        // Not until it has recovered.
+        assert!(after(&[
+            Some(3599),
+            Some(3599),
+            Some(3599),
+            Some(3600),
+            Some(3600)
+        ]));
+        assert!(!after(&[Some(3600)]));
+        assert!(after(&[Some(3300), Some(3300), Some(3300)]));
+        assert!(!after(&[None, None, None]));
+    }
+
+    #[test]
+    fn a_gate_that_is_turned_off_holds_nothing() {
+        let mut holding = Holding {
+            now: true,
+            against: 0,
+        };
+        holding.update(BatteryGate::default(), Some(3000));
+        assert!(!holding.now);
     }
 
     #[test]

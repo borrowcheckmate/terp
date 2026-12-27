@@ -1562,6 +1562,33 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .await
         }
         "room.status" => context.room.borrow().status(),
+        "bat.gate" => {
+            context
+                .with_config(|config| format!("> {}", on_off_text(config.battery_gate().on)))
+                .await
+        }
+        "bat.gate.cut" => {
+            context
+                .with_config(|config| format!("> {}", config.battery_gate().cut_mv))
+                .await
+        }
+        "bat.gate.resume" => {
+            context
+                .with_config(|config| format!("> {}", config.battery_gate().resume_mv))
+                .await
+        }
+        "bat.gate.status" => {
+            let on = context.with_config(|config| config.battery_gate().on).await;
+            let state = if context.battery_holds.get() {
+                "holding back"
+            } else {
+                "repeating"
+            };
+            match context.status().battery_millivolts {
+                Some(mv) => format!("> {}, {state}, {mv} mV", on_off_text(on)),
+                None => format!("> {}, {state}, no reading", on_off_text(on)),
+            }
+        }
         "clock.mesh" => {
             context
                 .with_config(|config| format!("> {}", on_off_text(config.clock_mesh())))
@@ -2116,6 +2143,31 @@ async fn handle_set_command<P: Platform, S: Storage>(
             .update_config(|config| {
                 config.dc_gate_mut().on = on;
                 Ok(())
+            })
+            .await
+        {
+            Ok(()) => String::from("OK"),
+            Err(error) => format!("Error: {}", error),
+        };
+    }
+    if let Some((key, value)) = config
+        .split_once(' ')
+        .filter(|(key, _)| matches!(*key, "bat.gate" | "bat.gate.cut" | "bat.gate.resume"))
+    {
+        let (on, mv) = (
+            super::config::parse_on_off(value.trim()),
+            value.trim().parse(),
+        );
+        return match context
+            .update_config(|config| {
+                let mut gate = config.battery_gate();
+                match (key, on, mv) {
+                    ("bat.gate", Some(on), _) => gate.on = on,
+                    ("bat.gate.cut", _, Ok(mv)) => gate.cut_mv = mv,
+                    ("bat.gate.resume", _, Ok(mv)) => gate.resume_mv = mv,
+                    _ => return Err(super::config::ConfigError::InvalidBatteryGate),
+                }
+                config.set_battery_gate(gate)
             })
             .await
         {
