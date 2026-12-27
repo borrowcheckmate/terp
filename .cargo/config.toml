@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --quiet --locked --package xtask --"
+
+[env]
+# The tests of the simulated mesh slow each other down: minutes instead of seconds.
+RUST_TEST_THREADS = "1"
