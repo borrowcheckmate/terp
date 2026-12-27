@@ -169,6 +169,8 @@ pub struct RadioConfig {
     pub coding_rate: CodingRate,
     pub transmit_power_dbm: i32,
     pub rx_boost: bool,
+    /// Whether the radio sleeps between listens, see `radio.rxps`.
+    pub rx_sleep: bool,
     pub fem_rx_gain: bool,
     pub fem_tx_gain: bool,
 }
@@ -679,6 +681,7 @@ impl AppConfig {
             "gps" => self.gps_enabled = defaults.gps_enabled,
             "radio" => self.radio = defaults.radio,
             "radio.rxgain" => self.radio.rx_boost = defaults.radio.rx_boost,
+            "radio.rxps" => self.radio.rx_sleep = defaults.radio.rx_sleep,
             "radio.fem.rxgain" => self.radio.fem_rx_gain = defaults.radio.fem_rx_gain,
             "radio.fem.txgain" => self.radio.fem_tx_gain = defaults.radio.fem_tx_gain,
             "freq" => self.radio.receive_frequency_hz = defaults.radio.receive_frequency_hz,
@@ -745,6 +748,10 @@ impl AppConfig {
 
     pub fn radio(&self) -> RadioConfig {
         self.radio
+    }
+
+    pub fn set_rx_sleep(&mut self, on: bool) {
+        self.radio.rx_sleep = on;
     }
 
     pub fn set_rx_boost(&mut self, enabled: bool) {
@@ -1353,6 +1360,7 @@ impl StoredAppConfig {
                 coding_rate: CodingRate::Cr4_5,
                 transmit_power_dbm: 0,
                 rx_boost: true,
+                rx_sleep: false,
                 fem_rx_gain: true,
                 fem_tx_gain: true,
             },
@@ -1614,6 +1622,7 @@ fn decode_config_layer(
                 config.radio.coding_rate = CodingRate::from_denominator(value.parse().ok()?)?;
             }
             "radio.rxgain" => config.radio.rx_boost = value.parse::<bool>().ok()?,
+            "radio.rxps" => config.radio.rx_sleep = parse_on_off(&value)?,
             "radio.fem.rxgain" => config.radio.fem_rx_gain = value.parse::<bool>().ok()?,
             "radio.fem.txgain" => config.radio.fem_tx_gain = value.parse::<bool>().ok()?,
             "radio.tx_power_dbm" => {
@@ -1868,6 +1877,9 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
             "radio.coding_rate={}",
             config.radio.coding_rate.denominator()
         );
+    }
+    if config.radio.rx_sleep != defaults.radio.rx_sleep {
+        let _ = writeln!(&mut out, "radio.rxps={}", on_off(config.radio.rx_sleep));
     }
     if config.radio.rx_boost != defaults.radio.rx_boost {
         let _ = writeln!(&mut out, "radio.rxgain={}", config.radio.rx_boost);
@@ -2134,6 +2146,7 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
         config.radio.coding_rate.denominator()
     );
     let _ = writeln!(&mut out, "radio.rxgain={}", config.radio.rx_boost);
+    let _ = writeln!(&mut out, "radio.rxps={}", on_off(config.radio.rx_sleep));
     let _ = writeln!(&mut out, "radio.fem.rxgain={}", config.radio.fem_rx_gain);
     let _ = writeln!(&mut out, "radio.fem.txgain={}", config.radio.fem_tx_gain);
     let _ = writeln!(
@@ -3582,6 +3595,7 @@ mod tests {
             coding_rate: CodingRate::Cr4_8,
             transmit_power_dbm: 14,
             rx_boost: true,
+            rx_sleep: false,
             fem_rx_gain: true,
             fem_tx_gain: true,
         };
@@ -3732,6 +3746,7 @@ mod tests {
             hysteresis: 0,
         };
         config.set_clock_mesh(!defaults().clock_mesh);
+        config.set_rx_sleep(!defaults().radio.rx_sleep);
         config
             .set_battery_gate(BatteryGate {
                 on: !defaults().battery_gate.on,
@@ -3763,6 +3778,7 @@ mod tests {
             "dc.gate",
             "dc.gate.thresh",
             "dc.gate.hyst",
+            "radio.rxps",
             "bat.gate",
             "bat.gate.cut",
             "bat.gate.resume",
@@ -3786,6 +3802,7 @@ mod tests {
             "filter.rate=02 5 0",
             "filter.rate=05 auto",
             "dc.gate=1",
+            "radio.rxps=1",
             "bat.gate=1",
             "bat.gate.cut=1999",
             "bat.gate.cut=3600",

@@ -9,6 +9,7 @@ use embedded_hal::digital::{ErrorType as DigitalErrorType, OutputPin};
 use embedded_hal_async::spi::{ErrorKind, ErrorType as SpiErrorType, Operation};
 
 const RX_DONE: u16 = 0x02;
+const CRC_ERROR: u16 = 0x40;
 const PREAMBLE_DETECTED: u16 = 0x04;
 const CAD_DONE: u16 = 0x80;
 const CAD_DETECTED: u16 = 0x100;
@@ -21,6 +22,10 @@ struct RadioState {
     cad_scans: Cell<u32>,
     standby_commands: Cell<u32>,
     rx_starts: Cell<u32>,
+    /// How often it started to listen with sleep in between.
+    nap_starts: Cell<u32>,
+    /// Commands that only wake it.
+    wakes: Cell<u32>,
     finish_on_standby: Cell<bool>,
     /// The preamble of the last SetPacketParams.
     preamble: Cell<u16>,
@@ -52,6 +57,8 @@ impl SpiDevice for Spi<'_> {
                 }
             }
             0x82 => radio.rx_starts.set(radio.rx_starts.get() + 1), // SetRx
+            0x94 => radio.nap_starts.set(radio.nap_starts.get() + 1), // SetRxDutyCycle
+            0xc0 => radio.wakes.set(radio.wakes.get() + 1),         // GetStatus
             0x8c => radio
                 .preamble
                 .set(u16::from_be_bytes([command[1], command[2]])), // SetPacketParams
@@ -142,7 +149,7 @@ fn new_radio(state: &RadioState) -> Sx1262<Spi<'_>, Pin, Pin, Delay> {
     )
 }
 
-fn config() -> RadioConfig {
+pub(crate) fn config() -> RadioConfig {
     RadioConfig {
         receive_frequency_hz: 869_618_000,
         spreading_factor: config::SpreadingFactor::Sf8,
@@ -150,6 +157,7 @@ fn config() -> RadioConfig {
         coding_rate: config::CodingRate::Cr4_8,
         transmit_power_dbm: 14,
         rx_boost: true,
+        rx_sleep: false,
         fem_rx_gain: true,
         fem_tx_gain: true,
     }
@@ -273,4 +281,68 @@ fn start_after_an_io_failure_and_restart_reuse_the_hardware() {
     let mut changed = config();
     changed.spreading_factor = config::SpreadingFactor::Sf9;
     assert!(run(radio.start(changed)).is_err());
+}
+
+fn start_napping(state: &RadioState) -> Sx1262<Spi<'_>, Pin, Pin, Delay> {
+    let mut radio = new_radio(state);
+    let config = RadioConfig {
+        rx_sleep: true,
+        ..config()
+    };
+    run(radio.start(config)).unwrap();
+    run(radio.start_receive()).unwrap();
+    assert_eq!((state.nap_starts.get(), state.rx_starts.get()), (1, 0));
+    radio
+}
+
+#[test]
+fn it_naps_again_after_a_packet_or_an_error_but_not_during_one() {
+    let state = RadioState::default();
+    let mut radio = start_napping(&state);
+    let mut buffer = [0];
+    state.flags.set(PREAMBLE_DETECTED);
+    assert!(run(radio.read_received(&mut buffer, 20)).unwrap().is_none());
+    run(radio.start_receive()).unwrap();
+    // Nothing may touch the chip until the packet is in.
+    let standby_commands = state.standby_commands.get();
+    let status = run(radio.channel_status(21)).unwrap();
+    assert!(matches!(status, ChannelStatus::Receiving { until_ms } if until_ms > 21));
+    assert_eq!(run(radio.sample_noise_floor()), None);
+    assert_eq!(state.standby_commands.get(), standby_commands);
+    assert_eq!(state.nap_starts.get(), 1);
+
+    for (flags, starts) in [(RX_DONE, 2), (RX_DONE | CRC_ERROR, 3), (0, 4)] {
+        state.flags.set(flags);
+        let received = run(radio.read_received(&mut buffer, 22)).unwrap();
+        assert_eq!(received.is_some(), flags == RX_DONE);
+        run(radio.start_receive()).unwrap();
+        assert_eq!(state.nap_starts.get(), starts);
+    }
+}
+
+#[test]
+fn it_wakes_the_chip_before_it_sends_or_measures_and_then_naps_again() {
+    let state = RadioState::default();
+    let mut radio = start_napping(&state);
+    let wakes = state.wakes.get();
+    state.cad_result.set(CAD_DONE);
+    assert!(matches!(
+        run(radio.channel_status(20)),
+        Ok(ChannelStatus::Clear)
+    ));
+    assert!(state.wakes.get() > wakes);
+    run(radio.start_receive()).unwrap();
+    assert_eq!(state.nap_starts.get(), 2);
+
+    let wakes = state.wakes.get();
+    assert!(run(radio.sample_noise_floor()).is_some());
+    assert!(state.wakes.get() > wakes);
+    // It measured while it listened all the time.
+    assert_eq!(state.rx_starts.get(), 1);
+    run(radio.start_receive()).unwrap();
+    assert_eq!(state.nap_starts.get(), 3);
+
+    let wakes = state.wakes.get();
+    run(radio.shutdown()).unwrap();
+    assert!(state.wakes.get() > wakes);
 }

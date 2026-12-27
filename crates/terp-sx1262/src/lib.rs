@@ -2,6 +2,7 @@
 #![no_std]
 
 mod metrics;
+mod naps;
 #[cfg(test)]
 mod tests;
 
@@ -14,8 +15,8 @@ use lora_phy::{
     RxMode,
     iv::GenericSx126xInterfaceVariant,
     mod_params::{
-        Bandwidth, CodingRate, ModulationParams, PacketParams, RadioError, RadioMode,
-        SpreadingFactor,
+        Bandwidth, CodingRate, DutyCycleParams, ModulationParams, PacketParams, RadioError,
+        RadioMode, SpreadingFactor,
     },
     mod_traits::{IrqState, RadioKind},
     sx126x::{self, Config, Sx126x},
@@ -104,6 +105,12 @@ where
     listening: bool,
     receiving_until_ms: Option<u64>,
     receive_timeout_ms: u32,
+    /// How it sleeps while listening, with `radio.rxps`. A command can wake the
+    /// chip, and then it no longer listens. So after any command that comes
+    /// while nothing is received, it has to start listening again.
+    naps: Option<DutyCycleParams>,
+    /// Until when a packet can be coming in, while it naps.
+    awake_until: Instant,
     cad_duration_us: u32,
     log_fmt: fn(fmt::Arguments<'_>),
 }
@@ -245,10 +252,9 @@ where
     async fn shutdown(&mut self) -> Result<(), ()> {
         let log_fmt = self.log_fmt;
         let started = self.started()?;
-        started.listening = false;
         // Cancelling continuous receive leaves the chip in RX. SetSleep is
         // only valid from standby.
-        started.chip.set_standby().await.map_err(|error| {
+        started.stop_receive().await.map_err(|error| {
             log_fmt(format_args!("sx1262 shutdown standby: {error:?}"));
         })?;
         started
@@ -283,6 +289,7 @@ where
             rx_enable,
         } = hardware;
 
+        let board_has_tcxo = board.tcxo_ctrl.is_some();
         let interface = GenericSx126xInterfaceVariant::new(reset, dio1, busy, rx_enable, None)?;
         let chip = Sx126x::new(
             spi,
@@ -308,7 +315,15 @@ where
             IQ_INVERTED,
             &modulation_params,
         )?;
+        let tcxo = board_has_tcxo;
+        let naps = config.rx_sleep.then(|| naps::naps(config, tcxo)).flatten();
+        if config.rx_sleep {
+            let percent = naps.map_or(100, |naps| naps::listening_percent(naps, tcxo));
+            log_fmt(format_args!("sx1262: listens {percent}% of the time"));
+        }
         Ok(Self {
+            naps,
+            awake_until: Instant::MIN,
             log_fmt,
             chip,
             delay,
@@ -347,15 +362,36 @@ where
             .await
     }
 
+    /// Stops listening, also when the chip sleeps: its first command then only
+    /// wakes it.
+    async fn stop_receive(&mut self) -> Result<(), RadioError> {
+        if core::mem::replace(&mut self.listening, false) {
+            self.wake().await?;
+        }
+        self.chip.set_standby().await
+    }
+
+    async fn wake(&mut self) -> Result<(), RadioError> {
+        if self.naps.is_some() {
+            self.chip.ensure_ready(RadioMode::Sleep).await?;
+        }
+        Ok(())
+    }
+
     async fn start_receive(&mut self) -> Result<(), RadioError> {
         if self.listening {
             return Ok(());
         }
+        self.receive(self.naps.map_or(RxMode::Continuous, RxMode::DutyCycle))
+            .await
+    }
+
+    async fn receive(&mut self, mode: RxMode) -> Result<(), RadioError> {
         self.chip.set_standby().await?;
         self.chip.set_packet_params(&self.rx_packet_params).await?;
         self.chip.clear_irq_status().await?;
         self.chip.set_irq_params(Some(RX_MODE)).await?;
-        self.chip.do_rx(RxMode::Continuous).await?;
+        self.chip.do_rx(mode).await?;
         self.listening = true;
         self.receiving_until_ms = None;
         Ok(())
@@ -372,11 +408,17 @@ where
             log_fmt(format_args!("sx1262 clear IRQ: {error:?}"));
         })?;
         match irq {
-            Ok(Some(IrqState::Done)) => self.receiving_until_ms = None,
+            Ok(Some(IrqState::Done)) => {
+                self.receiving_until_ms = None;
+                // It doesn't go on listening after a packet when it naps.
+                self.listening = self.naps.is_none();
+            }
             Ok(Some(IrqState::PreambleReceived)) => {
                 // Remember the preamble after clearing its IRQ.
                 let deadline = now_ms.saturating_add(u64::from(self.receive_timeout_ms));
                 self.receiving_until_ms = Some(deadline);
+                self.awake_until =
+                    Instant::now() + Duration::from_millis(u64::from(self.receive_timeout_ms));
                 return Ok(None);
             }
             Ok(None) => {
@@ -386,10 +428,12 @@ where
                 {
                     self.receiving_until_ms = None;
                 }
+                self.listening &= self.naps.is_none() || self.receiving_until_ms.is_some();
                 return Ok(None);
             }
             Err(error @ (RadioError::CrcError | RadioError::HeaderError)) => {
                 self.receiving_until_ms = None;
+                self.listening = self.naps.is_none();
                 log_fmt(format_args!("sx1262 receive error: {error:?}"));
                 return Ok(None);
             }
@@ -417,7 +461,38 @@ where
         Ok((len, status.into()))
     }
 
+    /// Listens without sleeping for a moment, as there is nothing to measure
+    /// in its sleep. It also starts the naps again every minute, whatever
+    /// happened to them.
+    async fn sample_while_napping(&mut self) -> Result<Option<i16>, RadioError> {
+        if !self.listening || Instant::now() < self.awake_until {
+            return Ok(None);
+        }
+        self.wake().await?;
+        if self.chip.get_irq_state(RX_MODE, None).await?.is_some() {
+            return Ok(None);
+        }
+        self.receive(RxMode::Continuous).await?;
+        // The start of the oscillator, and a few symbols for the RSSI.
+        self.delay
+            .delay_ms(20 + 4 * self.config.symbol_time_ms())
+            .await;
+        let sample = self.sample_idle().await?;
+        // Without a sample a packet is coming in, and this mode gets it too.
+        if sample.is_some() {
+            self.stop_receive().await?;
+        }
+        Ok(sample)
+    }
+
     async fn sample_noise_floor(&mut self) -> Result<Option<i16>, RadioError> {
+        if self.naps.is_some() {
+            return self.sample_while_napping().await;
+        }
+        self.sample_idle().await
+    }
+
+    async fn sample_idle(&mut self) -> Result<Option<i16>, RadioError> {
         if !self.listening || self.receiving_until_ms.is_some() {
             return Ok(None);
         }
@@ -436,6 +511,13 @@ where
 
     async fn channel_status(&mut self, now_ms: u64) -> Result<ChannelStatus, RadioError> {
         if self.listening {
+            if self.naps.is_some() {
+                // Asking the chip could end a sleep that already began again.
+                if let Some(until_ms) = self.receiving_until_ms.filter(|&until| until > now_ms) {
+                    return Ok(ChannelStatus::Receiving { until_ms });
+                }
+                self.wake().await?;
+            }
             match self.chip.get_irq_state(RX_MODE, None).await {
                 Ok(Some(_))
                 | Err(
@@ -454,9 +536,9 @@ where
             }
         }
 
-        let was_listening = core::mem::replace(&mut self.listening, false);
+        let was_listening = self.listening;
         self.receiving_until_ms = None;
-        self.chip.set_standby().await?;
+        self.stop_receive().await?;
         // A packet can finish between the last IRQ check and SetStandby.
         if was_listening {
             match self.chip.get_irq_state(RX_MODE, None).await {
@@ -496,8 +578,8 @@ where
     }
 
     async fn transmit(&mut self, payload: &[u8], preamble: u16) -> Result<(), RadioError> {
-        if core::mem::replace(&mut self.listening, false) {
-            self.chip.set_standby().await?;
+        if self.listening {
+            self.stop_receive().await?;
         }
         self.chip
             .set_tx_power_and_ramp_time(
