@@ -1,13 +1,6 @@
 //! The simulated radio channel, clock and devices, and the repeaters on them.
 use crate::{console::SimConsole, group_text, in_region};
 use embedded_hal_async::delay::DelayNs;
-use terp_protocol::Packet;
-use terp_repeater::{
-    Platform,
-    app::config::RadioConfig,
-    memory::MemoryProfile,
-    platform::{ChannelStatus, OtaStatus, Radio, ReceivedPacket},
-};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -19,6 +12,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     task::{Context, Poll, Wake, Waker},
+};
+use terp_protocol::Packet;
+use terp_repeater::{
+    Platform,
+    app::config::RadioConfig,
+    memory::MemoryProfile,
+    platform::{ChannelStatus, OtaStatus, Radio, ReceivedPacket},
 };
 
 mod firmware;
@@ -340,6 +340,8 @@ struct SimPlatform {
     node: usize,
     seed: u32,
     random: Cell<u32>,
+    /// Added to the uptime once this node's clock was set.
+    clock_offset_s: Cell<Option<u32>>,
 }
 
 impl Platform for SimPlatform {
@@ -367,13 +369,21 @@ impl Platform for SimPlatform {
     }
 
     fn now_seconds(&self) -> u32 {
-        (self.world.now.get() / 1000) as u32 + self.world.clock_offset_s.get()
+        let offset_s = self.clock_offset_s.get();
+        self.uptime_s() + offset_s.unwrap_or_else(|| self.world.clock_offset_s.get())
     }
 
-    fn set_wall_clock(&self, _unix_seconds: u32) {}
+    fn set_wall_clock(&self, unix_seconds: u32) {
+        self.clock_offset_s
+            .set(Some(unix_seconds - self.uptime_s()));
+    }
 
-    fn set_wall_clock_if_forward(&self, _unix_seconds: u32) -> bool {
-        false
+    fn set_wall_clock_if_forward(&self, unix_seconds: u32) -> bool {
+        let forward = unix_seconds > self.now_seconds();
+        if forward {
+            self.set_wall_clock(unix_seconds);
+        }
+        forward
     }
 
     fn random_u32(&self) -> u32 {
@@ -396,6 +406,12 @@ impl Platform for SimPlatform {
 
     fn ota_status(&self) -> OtaStatus {
         OtaStatus::Stopped
+    }
+}
+
+impl SimPlatform {
+    fn uptime_s(&self) -> u32 {
+        (self.world.now.get() / 1000) as u32
     }
 }
 

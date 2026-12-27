@@ -184,8 +184,14 @@ Telnet has the same privilege level as the serial console and requires no additi
 | Command | Default | Accepted values | What it does |
 | --- | --- | --- | --- |
 | `set sensor.interval <minutes>` | `10` | Whole minutes, `0` = never | How often it reads its sensors. |
+| `set clock.mesh <state>` | `on` | `on`, `off` | Takes the time from the adverts of other nodes while nobody set the clock. |
 | `gps on`, `gps off` | off | | Turns a GPS on or off. Only on a RAK4631 with a RAK12500 or a serial GPS such as the RAK12501; `gps` shows whether it has a fix. |
 | `set usb.console <state>` | `on` | `on`, `off` | Commands over USB. Applies after a reboot. Before turning it off, make sure you can log in another way: USB is how you recover a forgotten password. |
+
+A board without Wi-Fi forgets the time when it restarts. With `clock.mesh` it takes the time again
+once 5 nodes agree on it, from adverts of the last two days, and most of those it heard. `clock`
+shows how far it is. `clock sync` or NTP sets the clock better, and then the mesh no longer changes
+it. Anyone can make up nodes, so don't rely on this time for more than a likely one.
 
 ### Forwarding limits
 
@@ -393,6 +399,8 @@ The firmware has some opinionated defaults when compared to the official repeate
 * Of one node, a repeater passes on 3 flood adverts, then one an hour. Adverts that are not newer than
   its last one are dropped. A node whose clock went back may have to wait a day. The limits can't be
   changed, but `set advert.limit count` only counts what they would drop.
+* The clock takes its time from the mesh, so that it is right again after a power cut without
+  anyone doing something. The room needs it for the times of its posts.
 * Malformed group messages on the Public channel and watched hashtag channels are dropped. The
   official apps never send them, as they show only plain text in a group. `filter age` is off,
   because the clocks of phones and repeaters are often wrong; a wrong one would drop real messages.

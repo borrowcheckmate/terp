@@ -1312,16 +1312,13 @@ async fn handle_command<P: Platform, S: Storage>(
                 default_region
             )
         }
-        "clock" => format!("Clock: {}", context.platform.now_seconds()),
+        "clock" => super::mesh_clock::text(context).await,
         "clock sync" => {
             if !request.privilege.is_privileged() {
                 denied_text()
             } else if request.sender_timestamp == 0 {
                 String::from("Error - no remote timestamp available")
-            } else if context
-                .platform
-                .set_wall_clock_if_forward(request.sender_timestamp.saturating_add(1))
-            {
+            } else if super::mesh_clock::set(context, request.sender_timestamp.saturating_add(1)) {
                 format!("OK - clock set: {}", context.platform.now_seconds())
             } else {
                 String::from("Error - clock cannot go backwards")
@@ -1565,6 +1562,11 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .await
         }
         "room.status" => context.room.borrow().status(),
+        "clock.mesh" => {
+            context
+                .with_config(|config| format!("> {}", on_off_text(config.clock_mesh())))
+                .await
+        }
         "direct.resend" => {
             context
                 .with_config(|config| format!("> {}", on_off_text(config.delivery().resend)))
@@ -1572,9 +1574,7 @@ async fn handle_get_command<P: Platform, S: Storage>(
         }
         "flood.resend" => {
             context
-                .with_config(|config| {
-                    format!("> {}", on_off_text(config.delivery().resend_floods))
-                })
+                .with_config(|config| format!("> {}", on_off_text(config.delivery().resend_floods)))
                 .await
         }
         "flood.skip" => {
@@ -2123,6 +2123,21 @@ async fn handle_set_command<P: Platform, S: Storage>(
             Err(error) => format!("Error: {}", error),
         };
     }
+    if let Some(value) = config.strip_prefix("clock.mesh ").map(str::trim) {
+        let Some(on) = super::config::parse_on_off(value) else {
+            return String::from("Error, expected on or off");
+        };
+        return match context
+            .update_config(|config| {
+                config.set_clock_mesh(on);
+                Ok(())
+            })
+            .await
+        {
+            Ok(()) => String::from("OK"),
+            Err(error) => format!("Error: {}", error),
+        };
+    }
     if let Some((key, value)) = config
         .split_once(' ')
         .filter(|(key, _)| matches!(*key, "direct.resend" | "flood.resend" | "flood.skip"))
@@ -2628,7 +2643,7 @@ fn handle_time_set_command<P: Platform, S: Storage>(
         return String::from("Error - bad time");
     };
 
-    if context.platform.set_wall_clock_if_forward(seconds) {
+    if super::mesh_clock::set(context, seconds) {
         format!("OK - clock set: {}", context.platform.now_seconds())
     } else {
         String::from("Error - clock cannot go backwards")
