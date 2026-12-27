@@ -71,7 +71,7 @@ pub const SETTINGS: [&str; 57] = [
 ];
 /// `get` keys deliberately not copied: secrets, what `radio` already holds,
 /// and read-only status. A test checks cli.rs against both lists.
-pub const NOT_COPIED: [&str; 12] = [
+pub const NOT_COPIED: [&str; 13] = [
     "public.key",
     "prv.key",
     "password",
@@ -80,6 +80,7 @@ pub const NOT_COPIED: [&str; 12] = [
     "wifi.pass",
     "freq",
     "status",
+    "bootloader.ver",
     "bat.gate.status",
     "dc.gate.status",
     "room.password",
@@ -429,12 +430,8 @@ impl<T: Transport> Session<'_, T> {
             ));
         }
         let ours = is_ours(reading.detail("version"));
-        // Terp doesn't know its bootloader.
-        let loader = if ours {
-            String::new()
-        } else {
-            self.ask("get bootloader.ver")?
-        };
+        // Terp before 0.1.0 doesn't know this command, which gives the warning.
+        let loader = self.ask("get bootloader.ver")?;
         if !loader.to_uppercase().contains(SAFE_BOOTLOADER) {
             (self.say)(&format!(
                 "Warning: the bootloader is not known to be {SAFE_BOOTLOADER}. Others may not wait again after a failed transfer, and then the board needs a USB cable."

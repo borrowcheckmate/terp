@@ -7,6 +7,7 @@ Run these over USB or Telnet, or log in from the MeshCore app with the admin pas
 | `status` | How the repeater is doing |
 | `ver` | Firmware name and version |
 | `board` | Type of board |
+| `get bootloader.ver` | Version of the bootloader, on nRF boards |
 | `identity` | Public key, name and location |
 | `neighbours` | Repeaters it heard directly |
 | `discover.neighbours` | Asks the repeaters around to answer |
