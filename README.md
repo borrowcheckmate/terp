@@ -20,26 +20,40 @@ repeaters and the MeshCore apps.
 
 * **More messages arrive.** Terp listens whether the next repeater passed a message on, and sends
   it again if not. Over 9 hops, 79% of the direct messages arrive on the first try, against 35%
-  with the official firmware.
+  with the official firmware. In a busy village full of repeaters it leaves out what the neighbours
+  already have, and 84% arrives against 56%.
 * **Spam doesn't take over.** Terp doesn't pass on old messages that someone recorded and sends
   again, junk on the Public channel, or endless adverts of one node. Under such spam nearly all
   real messages still arrive, against a third to two thirds with the official firmware.
 * **A room server on the same board.** Your repeater can also keep a group's messages for those who
   were away. With the official firmware that takes a second device. It keeps its posts when it
   restarts, and is off until you [turn it on](CONFIG.md#room-server).
-* **Updates without a ladder.** The `terp` tool reads your repeater over the mesh, sends new
-  firmware over Bluetooth, and checks that the key and settings are still the same. For the
-  boards with an nRF chip.
+* **Updates and check-ups without a ladder.** The `terp` tool shows over the mesh how your repeater
+  is doing: battery, noise, traffic and a self-test. On nRF boards it also sends new firmware over
+  Bluetooth, and checks that the key and settings are still the same.
 * **It gets itself going again.** A stuck radio is restarted, and a power cut while saving doesn't
   cost you the settings. On nRF boards, new firmware that keeps crashing stops and waits
   for another one over Bluetooth.
+* **Set up in a form.** The [setup page](https://borrowcheckmate.github.io/terp/setup.html) puts your
+  name, password and radio settings in the firmware file, suggests the regions for your place in the
+  Netherlands, and installs it from Chrome or Edge.
 * **Every change is tested on a whole mesh.** Complete repeaters run together on a simulated radio
   channel, next to the real code of the official firmware.
 
 The percentages come from that simulation, not from radios.
 
-Heltec boards also offer Telnet and MQTT over Wi-Fi. The defaults fit the Dutch mesh;
-[elsewhere you change them](CONFIG.md#another-country-or-mesh).
+Also on board:
+
+* **For solar and batteries:** [stop repeating or sleep](CONFIG.md#low-voltage) when the battery is
+  low, and [let the radio sleep between listens](CONFIG.md#a-radio-that-sleeps). Off by default.
+* **Your own region first:** when it's busy, [pass on only that](CONFIG.md#when-the-repeater-is-busy).
+  Off by default.
+* **Sensors and GPS** on the RAK4631, in the telemetry of the MeshCore app. Not tried with real
+  sensors yet.
+* **The right time** after a restart, taken from the mesh.
+* **A password for guests**, if not everyone may see the status and neighbours.
+* **Telnet and [MQTT](CONFIG.md#mqtt)** over Wi-Fi, on Heltec V3, V4 and WSL3.
+* **Settings for the Dutch mesh** from the start. [Elsewhere you change them](CONFIG.md#another-country-or-mesh).
 
 ## Next to the official firmware
 
