@@ -348,11 +348,12 @@ fn oldest_index(entries: &RemoteLoginEntries) -> usize {
 
 /// What a login gives. An access rule raises what the password gives, and a rule
 /// for a role needs no password. Without a read-only password nobody gets that
-/// role with one.
+/// role with one. Without a guest password everyone is a guest.
 pub fn login_privilege(
     body: &str,
     password: &str,
     read_only_password: &str,
+    guest_password: &str,
     acl_role: Option<Role>,
 ) -> Option<RemotePrivilege> {
     let from_rule = match acl_role {
@@ -368,12 +369,15 @@ pub fn login_privilege(
         None => body,
     };
     let is = |password: &str| body == password || candidate == password;
-    let from_password = if candidate.is_empty() {
+    let from_password = if candidate.is_empty() && (guest_password.is_empty() || acl_role.is_some())
+    {
         RemotePrivilege::Guest
     } else if is(password) {
         RemotePrivilege::Admin
     } else if !read_only_password.is_empty() && is(read_only_password) {
         RemotePrivilege::ReadOnly
+    } else if !guest_password.is_empty() && is(guest_password) {
+        RemotePrivilege::Guest
     } else {
         return None;
     };
@@ -443,29 +447,32 @@ mod tests {
     fn acl_login_overrides_password_and_guest_access() {
         for body in ["", "login", "login wrong", "login secret", "secret"] {
             assert_eq!(
-                login_privilege(body, "secret", "", Some(Role::Admin)),
+                login_privilege(body, "secret", "", "", Some(Role::Admin)),
                 Some(RemotePrivilege::Admin)
             );
-            assert_eq!(login_privilege(body, "secret", "", Some(Role::Deny)), None);
+            assert_eq!(
+                login_privilege(body, "secret", "", "", Some(Role::Deny)),
+                None
+            );
         }
         assert_eq!(
-            login_privilege("login", "secret", "", None),
+            login_privilege("login", "secret", "", "", None),
             Some(RemotePrivilege::Guest)
         );
         assert_eq!(
-            login_privilege("secret", "secret", "", None),
+            login_privilege("secret", "secret", "", "", None),
             Some(RemotePrivilege::Admin)
         );
-        assert_eq!(login_privilege("login wrong", "secret", "", None), None);
+        assert_eq!(login_privilege("login wrong", "secret", "", "", None), None);
         assert_eq!(
-            login_privilege("cli reboot", "secret", "", Some(Role::Admin)),
+            login_privilege("cli reboot", "secret", "", "", Some(Role::Admin)),
             None
         );
     }
 
     #[test]
     fn without_a_read_only_password_nobody_gets_that_role_with_one() {
-        let login = |body, read_only, role| login_privilege(body, "secret", read_only, role);
+        let login = |body, read_only, role| login_privilege(body, "secret", read_only, "", role);
         for body in ["kijker", "login kijker"] {
             assert_eq!(login(body, "kijker", None), Some(RemotePrivilege::ReadOnly));
             assert_eq!(login(body, "", None), None);
@@ -487,6 +494,25 @@ mod tests {
             Some(RemotePrivilege::Admin)
         );
         assert_eq!(login("wrong", "", Some(Role::ReadOnly)), None);
+    }
+
+    #[test]
+    fn a_guest_password_keeps_others_out_but_not_those_with_a_rule() {
+        let login = |body, role| login_privilege(body, "secret", "kijker", "gast", role);
+        for body in ["", "login", "login ", "wrong", "login wrong"] {
+            assert_eq!(login(body, None), None, "{body:?}");
+        }
+        for body in ["gast", "login gast"] {
+            assert_eq!(login(body, None), Some(RemotePrivilege::Guest));
+            assert_eq!(login(body, Some(Role::Deny)), None);
+        }
+        assert_eq!(login("secret", None), Some(RemotePrivilege::Admin));
+        assert_eq!(login("kijker", None), Some(RemotePrivilege::ReadOnly));
+        assert_eq!(login("", Some(Role::Admin)), Some(RemotePrivilege::Admin));
+        assert_eq!(
+            login("", Some(Role::ReadOnly)),
+            Some(RemotePrivilege::ReadOnly)
+        );
     }
 
     #[test]

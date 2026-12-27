@@ -91,6 +91,40 @@ fn the_read_only_password_gives_that_role() {
 }
 
 #[test]
+fn a_guest_password_keeps_others_from_the_version() {
+    // The request for the owner info, which starts with the version.
+    const OWNER: [u8; 1] = [7];
+    on_each(|firmware| {
+        let mut scene = scene(firmware, 3);
+        assert!(login(&mut scene, 0, "").is_some(), "{firmware:?}");
+        assert!(ask(&mut scene, 0, &OWNER).is_some(), "{firmware:?}");
+        scene.mesh.ask(0, "set guest.password gast");
+        assert_eq!(login(&mut scene, 1, ""), None, "{firmware:?}");
+        assert_eq!(ask(&mut scene, 1, &OWNER), None, "{firmware:?}");
+        assert!(login(&mut scene, 2, "gast").is_some(), "{firmware:?}");
+        assert!(ask(&mut scene, 2, &OWNER).is_some(), "{firmware:?}");
+        // The official firmware lets those stay who were in.
+        if firmware == Firmware::Ours {
+            assert_eq!(ask(&mut scene, 0, &OWNER), None);
+        }
+    });
+}
+
+#[test]
+fn a_guest_password_ends_commands_without_a_login() {
+    let mut scene = scene(Firmware::Ours, 1);
+    let packets = |scene: &mut Scene| {
+        let before = scene.mesh.world.sent.borrow().len();
+        // Goes out as a password does, and the command is the text.
+        login(scene, 0, "cli ver");
+        scene.mesh.world.sent.borrow().len() - before
+    };
+    assert_eq!(packets(&mut scene), 2, "the command and its answer");
+    scene.mesh.ask(0, "set guest.password gast");
+    assert_eq!(packets(&mut scene), 1, "only the command");
+}
+
+#[test]
 fn a_read_only_login_reads_and_changes_nothing() {
     on_each(|firmware| {
         let mut scene = scene(firmware, 2);

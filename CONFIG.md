@@ -25,6 +25,14 @@ set ro.password <password>
 
 It has the same limit and must differ from the admin password. Whoever logs in with it sees the status, the neighbours, the owner and all sensors, and can subscribe to telemetry, but can't give commands that show or change settings. There is no default: without this password nobody can log in that way. `set ro.password` without a password removes it. A new one, or none, ends the logins it gave. At most 4 can be logged in this way at once; one more replaces the oldest login.
 
+Anyone can log in as a guest, without a password. A guest sees the firmware's version, the status, the neighbours, the owner, the battery and the chip's temperature. To keep others out, set a password for guests:
+
+```
+set guest.password <password>
+```
+
+It has the same limit and must differ from the other two. A new one ends the logins of guests. Those on the access list still need none. `set guest.password` without a password lets everyone in again. Without a login, the name, the owner info, the regions and whether it repeats can still be asked.
+
 A subscription is for apps and programs that ask for it. For at most an hour, the repeater then reads its sensors every minute and sends its telemetry when a value changed more than was asked. Admins can subscribe too. It needs a region: that of the request, or else the default one.
 
 To view the currently stored configuration, when connected to the USB serial port CLI or Telnet interface:
@@ -454,7 +462,7 @@ The firmware has some opinionated defaults when compared to the official repeate
 * There is no default flood max for scoped traffic. We want to encourage regions being used to
   sufficiently contain flood traffic, as this will be essential to avoid mesh scaling issues.
 * Flood loop detection defaults to `minimal`, which drops at 4/2/1 matches for 1/2/3-byte paths.
-* Guest telemetry access is always allowed without a password. Everyone likes being able to see
+* Guests can log in and see telemetry without a password, unless `guest.password` is set. Everyone likes being able to see
   which repeaters can hear which other repeaters, so that anyone can help to improve coverage
   when needed.
 * A RAK4631 looks for these sensors on its I²C bus at the start, as the official firmware does:

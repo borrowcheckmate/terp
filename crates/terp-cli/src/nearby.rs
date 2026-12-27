@@ -71,11 +71,12 @@ pub const SETTINGS: [&str; 57] = [
 ];
 /// `get` keys deliberately not copied: secrets, what `radio` already holds,
 /// and read-only status. A test checks cli.rs against both lists.
-pub const NOT_COPIED: [&str; 11] = [
+pub const NOT_COPIED: [&str; 12] = [
     "public.key",
     "prv.key",
     "password",
     "ro.password",
+    "guest.password",
     "wifi.pass",
     "freq",
     "status",

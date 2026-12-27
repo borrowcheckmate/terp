@@ -301,6 +301,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let previous_acl = config.acl().clone();
         let previous_password = String::from(config.remote_cli_password());
         let previous_read_only = String::from(config.read_only_password());
+        let previous_guest = String::from(config.guest_password());
         let previous_intervals = periodic::intervals(&config);
         let previous_lowvoltage = config.lowvoltage();
         let previous_battery_gate = config.battery_gate();
@@ -331,6 +332,9 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let mut logins = self.remote_logins.lock().await;
         if config.read_only_password() != previous_read_only {
             logins.clear(remote::RemotePrivilege::ReadOnly);
+        }
+        if config.guest_password() != previous_guest {
+            logins.clear(remote::RemotePrivilege::Guest);
         }
         if config.remote_cli_password() != previous_password {
             logins.clear_except(preserved_public_key.as_ref());

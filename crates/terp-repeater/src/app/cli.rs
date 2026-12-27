@@ -408,6 +408,7 @@ async fn handle_anonymous_request<P: Platform, S: Storage>(
                 body,
                 config.remote_cli_password(),
                 config.read_only_password(),
+                config.guest_password(),
                 acl_role,
             )
         })
@@ -453,6 +454,14 @@ async fn handle_anonymous_request<P: Platform, S: Storage>(
     let privilege = context
         .remote_privilege_for(&payload.sender_pubkey, now_ms)
         .await;
+    // `ver` and `status` tell as much as a guest login.
+    if privilege.is_none()
+        && context
+            .with_config(|config| !config.guest_password().is_empty())
+            .await
+    {
+        return None;
+    }
     if let Some(privilege) = privilege
         && !context
             .accept_newer_remote_timestamp(&payload.sender_pubkey, privilege, timestamp, now_ms)
@@ -1492,6 +1501,12 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .await
         }
         "ro.password" => denied_text(),
+        "guest.password" if request.privilege.is_privileged() => {
+            context
+                .with_config(|config| format!("> {}", config.guest_password()))
+                .await
+        }
+        "guest.password" => denied_text(),
         "flood.max.unscoped" => {
             context
                 .with_config(|config| format!("> {}", config.flood_max_unscoped_hops()))
@@ -1845,6 +1860,18 @@ async fn handle_set_command<P: Platform, S: Storage>(
         let password = config["ro.password".len()..].trim();
         return match context
             .update_config(|config| config.set_read_only_password(password))
+            .await
+        {
+            Ok(()) => String::from("OK"),
+            Err(error) => format!("Error: {}", error),
+        };
+    }
+
+    // Without a password anyone can log in as a guest, as in the official firmware.
+    if config == "guest.password" || config.starts_with("guest.password ") {
+        let password = config["guest.password".len()..].trim();
+        return match context
+            .update_config(|config| config.set_guest_password(password))
             .await
         {
             Ok(()) => String::from("OK"),

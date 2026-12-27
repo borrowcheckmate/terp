@@ -68,6 +68,7 @@ pub struct AppConfig {
     owner_info: String,
     remote_cli_password: String,
     read_only_password: String,
+    guest_password: String,
     acl: super::acl::Acl,
     ntp: String,
     wifi: WifiConfig,
@@ -417,6 +418,7 @@ impl AppConfig {
             owner_info: stored.owner_info,
             remote_cli_password: stored.remote_cli_password,
             read_only_password: stored.read_only_password,
+            guest_password: stored.guest_password,
             acl: stored.acl,
             ntp: stored.ntp,
             wifi: stored.wifi,
@@ -494,6 +496,11 @@ impl AppConfig {
     /// Empty when nobody can log in with it.
     pub fn read_only_password(&self) -> &str {
         &self.read_only_password
+    }
+
+    /// Empty when guests need none.
+    pub fn guest_password(&self) -> &str {
+        &self.guest_password
     }
 
     pub fn ntp(&self) -> &str {
@@ -665,6 +672,7 @@ impl AppConfig {
             "owner.info" => self.owner_info = defaults.owner_info,
             "password" => self.remote_cli_password = defaults.remote_cli_password,
             "ro.password" => self.read_only_password = defaults.read_only_password,
+            "guest.password" => self.guest_password = defaults.guest_password,
             "lat" => self.latitude_microdegrees = defaults.latitude_microdegrees,
             "lon" => self.longitude_microdegrees = defaults.longitude_microdegrees,
             "ntp" => self.ntp = defaults.ntp,
@@ -969,7 +977,7 @@ impl AppConfig {
             return Err(ConfigError::InvalidPassword);
         }
         let password = fit_password(password);
-        if password == self.read_only_password {
+        if password == self.read_only_password || password == self.guest_password {
             return Err(ConfigError::SamePassword);
         }
         self.remote_cli_password = password;
@@ -981,10 +989,26 @@ impl AppConfig {
         if password.len() > MAX_SENDABLE_PASSWORD_LEN {
             return Err(ConfigError::InvalidPassword);
         }
-        if password == self.remote_cli_password {
+        if password == self.remote_cli_password
+            || (!password.is_empty() && password == self.guest_password)
+        {
             return Err(ConfigError::SamePassword);
         }
         self.read_only_password = password.into();
+        Ok(())
+    }
+
+    /// An empty one lets guests in without.
+    pub fn set_guest_password(&mut self, password: &str) -> Result<(), ConfigError> {
+        if password.len() > MAX_SENDABLE_PASSWORD_LEN {
+            return Err(ConfigError::InvalidPassword);
+        }
+        if password == self.remote_cli_password
+            || (!password.is_empty() && password == self.read_only_password)
+        {
+            return Err(ConfigError::SamePassword);
+        }
+        self.guest_password = password.into();
         Ok(())
     }
 
@@ -1292,6 +1316,7 @@ struct StoredAppConfig {
     owner_info: String,
     remote_cli_password: String,
     read_only_password: String,
+    guest_password: String,
     acl: super::acl::Acl,
     ntp: String,
     wifi: WifiConfig,
@@ -1348,6 +1373,7 @@ impl StoredAppConfig {
             owner_info: String::new(),
             remote_cli_password: String::new(),
             read_only_password: String::new(),
+            guest_password: String::new(),
             acl: super::acl::Acl::default(),
             ntp: String::new(),
             wifi: WifiConfig::default(),
@@ -1433,6 +1459,7 @@ impl StoredAppConfig {
             owner_info: String::from(config.owner_info()),
             remote_cli_password: fit_password(config.remote_cli_password()),
             read_only_password: config.read_only_password.clone(),
+            guest_password: config.guest_password.clone(),
             acl: config.acl.clone(),
             ntp: config.ntp.clone(),
             wifi: config.wifi.clone(),
@@ -1579,6 +1606,9 @@ fn decode_config_layer(
             }
             "ro.password" if value.len() <= MAX_SENDABLE_PASSWORD_LEN => {
                 config.read_only_password = value;
+            }
+            "guest.password" if value.len() <= MAX_SENDABLE_PASSWORD_LEN => {
+                config.guest_password = value;
             }
             "ntp" => {
                 validate_ntp_host(&value).ok()?;
@@ -1815,7 +1845,10 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
         out.push('\n');
     }
     if config.read_only_password != defaults.read_only_password {
-        write_read_only_password(&mut out, &config.read_only_password, true);
+        write_password(&mut out, "ro", &config.read_only_password, true);
+    }
+    if config.guest_password != defaults.guest_password {
+        write_password(&mut out, "guest", &config.guest_password, true);
     }
 
     if config.ntp != defaults.ntp {
@@ -2123,7 +2156,8 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
         write_escaped_value(&mut out, &config.remote_cli_password);
     }
     out.push('\n');
-    write_read_only_password(&mut out, &config.read_only_password, redact_secrets);
+    write_password(&mut out, "ro", &config.read_only_password, redact_secrets);
+    write_password(&mut out, "guest", &config.guest_password, redact_secrets);
 
     let _ = writeln!(
         &mut out,
@@ -2464,8 +2498,8 @@ fn fit_password(input: &str) -> String {
     output
 }
 
-fn write_read_only_password(out: &mut String, password: &str, redact: bool) {
-    out.push_str("ro.password=");
+fn write_password(out: &mut String, role: &str, password: &str, redact: bool) {
+    let _ = write!(out, "{role}.password=");
     if redact && !password.is_empty() {
         out.push_str("<redacted>");
     } else {
