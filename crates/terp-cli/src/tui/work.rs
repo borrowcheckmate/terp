@@ -23,6 +23,8 @@ pub(super) enum Command {
     Details,
     /// Reads it, and updates it once confirmed.
     Update,
+    /// Compares it again with what was read before the last update.
+    Check,
     /// The answer to [`Event::Confirm`].
     Go(bool),
     /// Stops what takes questions.
@@ -55,6 +57,22 @@ pub(super) trait Hardware {
     fn connect(&mut self, found: usize) -> Result<Self::Link, String>;
     /// The Bluetooth that sends the update.
     fn air(&mut self) -> Result<&mut dyn Air, String>;
+}
+
+impl Event {
+    /// What `terp nearby` would have printed for it.
+    pub fn line(&self) -> Option<&String> {
+        match self {
+            Self::Say(line)
+            | Self::Companions(Err(line))
+            | Self::Repeaters(Err(line))
+            | Self::LoggedIn(Err(line))
+            | Self::Status(Err(line))
+            | Self::Details(Err(line))
+            | Self::Finished(Err(line)) => Some(line),
+            _ => None,
+        }
+    }
 }
 
 /// Gets the firmware for a board, when none was given.
@@ -110,6 +128,8 @@ struct Follow<'a, 'b> {
     commands: &'a Receiver<Command>,
     events: &'a Sender<Event>,
     newest: &'a mut Newest<'b>,
+    /// The repeater as confirmed, and the commit it was to get.
+    confirmed: Option<(Reading, Option<String>)>,
 }
 
 impl nearby::Screen for Follow<'_, '_> {
@@ -130,6 +150,7 @@ impl nearby::Screen for Follow<'_, '_> {
     }
 
     fn confirm(&mut self, reading: &Reading, file: &str) -> bool {
+        self.confirmed = Some((reading.clone(), nearby::commit_of(file).map(str::to_owned)));
         let ask = Event::Confirm(Box::new(reading.clone()), file.to_owned());
         let _ = self.events.send(ask);
         matches!(self.commands.recv(), Ok(Command::Go(true)))
@@ -166,6 +187,8 @@ pub(super) fn work<H: Hardware>(
     // The key and password of the chosen repeater, and its login while it lasts.
     let mut chosen: Option<(String, String)> = None;
     let mut login: Option<Login> = None;
+    // What the last update is checked against.
+    let mut updated: Option<(Reading, Option<String>)> = None;
     let mut say = |text: &str| {
         let _ = events.send(Event::Say(text.to_owned()));
     };
@@ -174,6 +197,7 @@ pub(super) fn work<H: Hardware>(
             commands,
             events,
             newest: &mut *newest,
+            confirmed: None,
         };
         let event = match command {
             Command::Scan => {
@@ -257,6 +281,26 @@ pub(super) fn work<H: Hardware>(
                         )
                     }
                     (_, _, Err(e)) => Err(e),
+                    _ => Err(LOST.into()),
+                };
+                updated = follow.confirmed.take().or(updated);
+                Event::Finished(result)
+            }
+            Command::Check => {
+                say("Checking the repeater again.");
+                let result = match (&mut companion, &chosen, &updated, hardware.air()) {
+                    (Some(companion), Some((_, password)), Some((before, commit)), Ok(air)) => {
+                        nearby::check(
+                            companion,
+                            before,
+                            commit.as_deref(),
+                            &mut |_| password.clone(),
+                            &mut say,
+                            air,
+                            &mut follow,
+                        )
+                    }
+                    (_, _, _, Err(e)) => Err(e),
                     _ => Err(LOST.into()),
                 };
                 Event::Finished(result)

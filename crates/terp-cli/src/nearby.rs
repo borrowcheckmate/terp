@@ -662,31 +662,12 @@ pub fn run<T: Transport>(
     })?;
     say("Installed. Waiting for the repeater to restart.");
     screen.progress(Progress::Restarting);
-    let key = before.detail("public key").to_owned();
-    let mut last = String::new();
-    for attempt in 0..LOGINS {
-        air.pause(Duration::from_secs(if attempt == 0 { 15 } else { 10 }));
-        match read(companion, &key, &mut ask, say, screen, |_, _| Ok(())) {
-            Ok((after, ())) => return compare(&before, &after, commit_of(file), say, screen),
-            Err(e) if e.starts_with("Lost the connection") => return Err(e),
-            Err(e) => last = e,
-        }
-    }
-    let contacts = companion.contacts()?;
-    if contacts
-        .iter()
-        .any(|c| c.kind == REPEATER && c.name == before.name && c.hex() != key)
-    {
-        return Err(
-            "A repeater with its name came back with another public key: it lost its identity."
-                .into(),
-        );
-    }
-    Err(format!(
-        "The repeater doesn't answer after the update. {last}"
-    ))
+    air.pause(Duration::from_secs(15));
+    let commit = commit_of(file);
+    check(companion, &before, commit, &mut ask, say, air, screen)
 }
 
+mod check;
 pub mod command;
 mod file;
 mod names;
@@ -694,6 +675,7 @@ mod neighbours;
 mod screen;
 mod status;
 
+pub use check::check;
 pub use file::{Stamp, save};
 use names::check_file;
 pub use names::{NRF_BOARDS, board_of, commit_of, fits, is_ours, mac_of};

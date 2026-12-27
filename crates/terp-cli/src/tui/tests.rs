@@ -1,6 +1,7 @@
 //! The screens with keys and clicks, on the simulated companion, repeater and
 //! Bluetooth of `nearby`, drawn to a test terminal.
 
+mod after;
 mod harness;
 mod status;
 

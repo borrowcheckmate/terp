@@ -121,9 +121,15 @@ fn readable(command: &str, answer: &str, contacts: &[Contact]) -> Vec<String> {
         "clock" => vec![match answer.strip_prefix("Clock: ") {
             Some(rest) => {
                 let (seconds, source) = rest.split_once(' ').unwrap_or((rest, ""));
-                match seconds.parse() {
-                    Ok(seconds) => format!("{} UTC {source}", Stamp::at(seconds).text),
-                    Err(_) => rest.to_owned(),
+                // A clock that isn't set only counts from 1970.
+                let unset = source
+                    .strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(')'))
+                    .filter(|s| s.starts_with("not set"));
+                match (unset, seconds.parse()) {
+                    (Some(unset), _) => unset.to_owned(),
+                    (None, Ok(seconds)) => format!("{} UTC {source}", Stamp::at(seconds).text),
+                    (None, Err(_)) => rest.to_owned(),
                 }
                 .trim_end()
                 .to_owned()

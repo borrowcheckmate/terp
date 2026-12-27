@@ -4,6 +4,7 @@
 //! ignored. Bluetooth is simulated too.
 
 mod doing;
+mod line;
 
 use super::super::*;
 use crate::companion::REPEATER;
@@ -15,6 +16,7 @@ use std::time::Duration;
 
 pub(crate) use doing::Heard;
 use doing::{diagnostics, stats};
+pub(crate) use line::Line;
 
 pub(crate) const KEY_A: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 pub(crate) const KEY_B: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
@@ -125,6 +127,7 @@ pub(crate) struct Sim {
     out: VecDeque<Vec<u8>>,
     pub(crate) drop_after: Option<usize>,
     received: usize,
+    pub(crate) line: Rc<RefCell<Line>>,
 }
 
 fn now() -> u32 {
@@ -147,6 +150,7 @@ impl Sim {
             out: VecDeque::new(),
             drop_after: None,
             received: 0,
+            line: Rc::default(),
         }
     }
 
@@ -277,7 +281,10 @@ impl Sim {
 impl Transport for Sim {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
         self.received += 1;
-        if self.drop_after.is_some_and(|n| self.received > n) {
+        if frame[0] == 1 {
+            self.line.borrow_mut().starts += 1;
+        }
+        if self.line.borrow().lost || self.drop_after.is_some_and(|n| self.received > n) {
             return Err("Lost the connection to the companion.".into());
         }
         // Answers over the mesh come after the companion's own.
@@ -289,6 +296,13 @@ impl Transport for Sim {
 
     fn recv(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
         Ok(self.out.pop_front())
+    }
+
+    fn reconnect(&mut self) -> Result<(), String> {
+        self.line.borrow_mut().connect()?;
+        // Nothing of the old connection is left.
+        self.out.clear();
+        Ok(())
     }
 }
 
@@ -304,6 +318,10 @@ pub(crate) struct Bluetooth {
     pub(crate) version: String,
     pub(crate) changes: Vec<(&'static str, &'static str)>,
     pub(crate) new_key: bool,
+    /// The repeater answers nothing after it.
+    pub(crate) silent: bool,
+    /// The companion's connection.
+    pub(crate) line: Rc<RefCell<Line>>,
 }
 
 impl Air for Bluetooth {
@@ -326,12 +344,17 @@ impl Air for Bluetooth {
         bin: &[u8],
         _: &[u8],
         mac: Option<&str>,
-        _: &mut dyn FnMut(&str),
+        say: &mut dyn FnMut(&str),
         sent: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String> {
         self.calls.push(format!("install {} {mac:?}", bin.len()));
+        {
+            let mut line = self.line.borrow_mut();
+            line.lost = line.breaks;
+        }
         sent(bin.len() / 2, bin.len());
         if self.fails {
+            say("The transfer failed at 50%: Bluetooth: the connection broke.");
             return Err(format!("The transfer failed 5 times. {WAITING}"));
         }
         sent(bin.len(), bin.len());
@@ -339,6 +362,7 @@ impl Air for Bluetooth {
         let r = &mut mesh.borrow_mut()[0];
         r.version.clone_from(&self.version);
         r.admin = false;
+        r.answers = !self.silent;
         for (k, v) in &self.changes {
             r.settings.insert((*k).into(), (*v).into());
         }
@@ -387,6 +411,7 @@ impl Run {
         sim: impl FnOnce(&mut Sim),
     ) -> Result<(), String> {
         let mut link = Sim::new(self.mesh.clone());
+        link.line = air.line.clone();
         sim(&mut link);
         air.mesh = Some(self.mesh.clone());
         let mut companion = Companion::start(link)?;

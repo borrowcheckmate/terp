@@ -18,6 +18,9 @@ pub enum Progress {
     Sent(usize, usize),
     /// Installed; waiting for the repeater to restart.
     Restarting,
+    /// The firmware is installed, but the repeater couldn't be read to check
+    /// it, for this reason.
+    Unchecked(String),
     /// The new firmware runs, with the same key: the version before and
     /// after. The settings are compared next.
     Updated(String, String),

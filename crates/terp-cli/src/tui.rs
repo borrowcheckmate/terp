@@ -1,7 +1,7 @@
 //! `terp tui`: updates a repeater over the air, one screen per step. It does
 //! what `terp nearby` does with `--firmware`, without options to know.
 
-use std::io::stdout;
+use std::io::{Write, stdout};
 use std::path::Path;
 use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
@@ -39,15 +39,28 @@ pub fn main(args: &[String]) -> Result<(), String> {
         let _ = execute!(stdout(), DisableMouseCapture);
         hook(info);
     }));
+    let mut app = App::default();
     let result = execute!(stdout(), EnableMouseCapture)
         .map_err(fail)
-        .and_then(|()| screens(&mut terminal, firmware));
+        .and_then(|()| screens(&mut terminal, firmware, &mut app));
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
+    // What happened went with the screens, so it goes to the terminal.
+    print_log(&app, &mut stdout());
     result
 }
 
-fn screens(terminal: &mut DefaultTerminal, firmware: Option<Firmware>) -> Result<(), String> {
+fn print_log(app: &App, out: &mut impl Write) {
+    for line in &app.history {
+        let _ = writeln!(out, "{}", draw::clean(line));
+    }
+}
+
+fn screens(
+    terminal: &mut DefaultTerminal,
+    firmware: Option<Firmware>,
+    app: &mut App,
+) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("Can't use this terminal: {e}");
     let (commands, asked) = channel();
     let (tell, events) = channel();
@@ -61,12 +74,11 @@ fn screens(terminal: &mut DefaultTerminal, firmware: Option<Firmware>) -> Result
             &tell,
         );
     });
-    let mut app = App::default();
     let _ = commands.send(Command::Scan);
     while !app.quit {
         let mut hits = Vec::new();
         terminal
-            .draw(|frame| hits = draw::draw(frame, &app))
+            .draw(|frame| hits = draw::draw(frame, app))
             .map_err(fail)?;
         app.tick = app.tick.wrapping_add(1);
         // Input first: it belongs to what was just drawn.

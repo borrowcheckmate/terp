@@ -267,6 +267,18 @@ fn content(app: &App, width: usize) -> (String, Vec<String>, &'static str) {
             };
             (format!("{name} is updated{check}"), "Enter close")
         }
+        Screen::Unchecked => {
+            text.push("The repeater got its firmware, but it couldn't be checked:".into());
+            text.extend(app.unchecked.clone());
+            text.push(String::new());
+            text.push("Look for it in the MeshCore app, or check it again: that only logs in and compares.".into());
+            text.extend(saved(app));
+            text.extend(received(app));
+            (
+                "Installed, but not checked".into(),
+                "Up/Down move · Enter choose · Esc close",
+            )
+        }
         Screen::Failed => {
             text.push(app.error.clone());
             text.push(String::new());
@@ -328,7 +340,7 @@ fn bar(done: usize, all: usize, width: usize) -> String {
 }
 
 /// Without control characters, which names and messages from the mesh may have.
-fn clean(text: &str) -> String {
+pub(super) fn clean(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()

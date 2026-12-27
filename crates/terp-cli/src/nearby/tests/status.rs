@@ -297,3 +297,19 @@ fn status_and_firmware_do_not_go_together() {
     let args: Vec<String> = args.map(str::to_owned).into();
     assert_eq!(command::main(&args), Err(command::USAGE.to_owned()));
 }
+
+#[test]
+fn a_clock_that_is_not_set_shows_no_date() {
+    for (answer, shown) in [
+        (
+            "Clock: 120 (not set, heard 0 of the 5 nodes it needs)",
+            "not set, heard 0 of the 5 nodes it needs",
+        ),
+        ("Clock: 120 (not set)", "not set"),
+    ] {
+        let (lines, _) = details_of(|r| {
+            r.diagnostics.insert("clock".into(), answer.into());
+        });
+        assert_eq!(under(&lines.unwrap(), "Clock"), [shown]);
+    }
+}

@@ -30,6 +30,8 @@ pub(super) enum Screen {
     Confirm,
     Updating,
     Done,
+    /// The firmware is installed, and the check after it didn't happen.
+    Unchecked,
     Failed,
 }
 
@@ -84,6 +86,10 @@ pub(super) struct App {
     /// long the log was.
     pub updated: Option<(String, String, usize)>,
     pub error: String,
+    /// Why an installed firmware couldn't be checked.
+    pub unchecked: Option<String>,
+    /// Everything said and every error, for the terminal afterwards.
+    pub history: Vec<String>,
     /// The companion is gone, so going back means scanning.
     rescan: bool,
     /// Counts the redraws, for the spinner.
@@ -133,6 +139,7 @@ impl App {
             Screen::Updating if self.warning => &["Keep updating", "Stop anyway"],
             Screen::Done => &["Close"],
             Screen::Failed => &["Back", "Close"],
+            Screen::Unchecked => &["Check again", "Close"],
             _ => &[],
         };
         fixed.iter().map(|c| (*c).to_owned()).collect()
@@ -161,6 +168,7 @@ impl App {
         self.log.retain(|l| l.starts_with("Received "));
         self.saved = None;
         self.updated = None;
+        self.unchecked = None;
         self.error.clear();
         self.question = (0, 0);
         self.stopping = false;
@@ -289,7 +297,14 @@ impl App {
                     None
                 }
             }
-            Screen::Done | Screen::Failed => {
+            Screen::Unchecked if choice == 0 => {
+                self.unchecked = None;
+                self.question = (0, 0);
+                self.stopping = false;
+                self.go(Screen::Reading);
+                Some(Command::Check)
+            }
+            Screen::Done | Screen::Unchecked | Screen::Failed => {
                 self.quit = true;
                 None
             }
@@ -300,7 +315,11 @@ impl App {
     /// Esc.
     fn back(&mut self) -> Option<Command> {
         match self.screen {
-            Screen::Scanning | Screen::Connecting | Screen::Companions | Screen::Done => {
+            Screen::Scanning
+            | Screen::Connecting
+            | Screen::Companions
+            | Screen::Done
+            | Screen::Unchecked => {
                 self.quit = true;
             }
             Screen::Repeaters if !self.filter.is_empty() => {
@@ -410,6 +429,7 @@ impl App {
     }
 
     pub fn event(&mut self, event: Event) {
+        self.history.extend(event.line().cloned());
         match event {
             Event::Companions(Ok(found)) => {
                 self.companions = found;
@@ -447,6 +467,7 @@ impl App {
                     self.sent = (done, all);
                 }
                 Progress::Restarting => self.step = Step::Restarting,
+                Progress::Unchecked(why) => self.unchecked = Some(why),
                 Progress::Updated(before, after) => {
                     self.updated = Some((before, after, self.log.len()));
                 }
@@ -458,6 +479,7 @@ impl App {
                 }
             }
             Event::Finished(result) => match result {
+                Err(_) if self.unchecked.is_some() => self.go(Screen::Unchecked),
                 _ if self.screen == Screen::Reading && self.stopping => self.go(Screen::Menu),
                 Ok(()) if self.updated.is_some() => self.go(Screen::Done),
                 Ok(()) => self.go(Screen::Repeaters),

@@ -125,6 +125,7 @@ pub struct Advert {
 }
 
 /// This computer's Bluetooth adapter.
+#[derive(Clone)]
 pub struct Radio {
     runtime: Rc<Runtime>,
     adapter: Adapter,
@@ -190,10 +191,10 @@ impl Radio {
         Err(format!("Found no {what} over Bluetooth. {WAITING}"))
     }
 
-    fn connect(&self, advert: &Advert) -> Result<(), String> {
+    fn connect(&self, device: &Peripheral) -> Result<(), String> {
         within(&self.runtime, LIMIT, async {
-            advert.device.connect().await?;
-            advert.device.discover_services().await
+            device.connect().await?;
+            device.discover_services().await
         })
     }
 
@@ -243,7 +244,7 @@ impl Radio {
                 &advert.name
             }
         ));
-        self.connect(&advert)?;
+        self.connect(&advert.device)?;
         let (control, notes) = self.listen(&advert.device, CONTROL_POINT)?;
         let packet = advert
             .device
@@ -282,20 +283,25 @@ impl Radio {
 
     /// Connects to a companion radio that was found.
     pub fn link(&self, advert: &Advert) -> Result<CompanionLink, String> {
-        self.connect(advert)?;
-        let (_, notes) = self.listen(&advert.device, UART_TX)?;
-        let rx = advert
-            .device
-            .characteristics()
-            .into_iter()
-            .find(|c| c.uuid == uuid(UART_RX))
-            .ok_or("The companion has no UART service.")?;
+        let (rx, notes) = self.uart(&advert.device)?;
         Ok(CompanionLink {
-            runtime: self.runtime.clone(),
+            radio: self.clone(),
             device: advert.device.clone(),
             rx,
             notes,
         })
+    }
+
+    /// Connects to a companion: where to write to it, and what it notifies.
+    fn uart(&self, device: &Peripheral) -> Result<(Characteristic, Receiver<Vec<u8>>), String> {
+        self.connect(device)?;
+        let (_, notes) = self.listen(device, UART_TX)?;
+        let rx = device
+            .characteristics()
+            .into_iter()
+            .find(|c| c.uuid == uuid(UART_RX))
+            .ok_or("The companion has no UART service.")?;
+        Ok((rx, notes))
     }
 }
 
@@ -356,7 +362,7 @@ impl Drop for Bootloader {
 
 /// A companion over Bluetooth: one frame per write and per notification.
 pub struct CompanionLink {
-    runtime: Rc<Runtime>,
+    radio: Radio,
     device: Peripheral,
     rx: Characteristic,
     notes: Receiver<Vec<u8>>,
@@ -365,7 +371,7 @@ pub struct CompanionLink {
 impl Transport for CompanionLink {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
         let write = self.device.write(&self.rx, frame, WriteType::WithResponse);
-        within(&self.runtime, LIMIT, write)
+        within(&self.radio.runtime, LIMIT, write)
             .map_err(|_| "Lost the connection to the companion.".to_owned())
     }
 
@@ -376,11 +382,26 @@ impl Transport for CompanionLink {
             Err(_) => Err("Lost the connection to the companion.".into()),
         }
     }
+
+    fn reconnect(&mut self) -> Result<(), String> {
+        // With its receiver gone, nothing reads the old notifications.
+        self.notes = channel().1;
+        let _ = within(&self.radio.runtime, LIMIT, self.device.disconnect());
+        // Scanned again, as Bluetooth switched off and on forgets the devices
+        // until a scan finds them. Not seen, the one of before is tried.
+        let id = self.device.id();
+        let found = self.radio.companions()?;
+        if let Some(advert) = found.into_iter().find(|a| a.device.id() == id) {
+            self.device = advert.device;
+        }
+        (self.rx, self.notes) = self.radio.uart(&self.device)?;
+        Ok(())
+    }
 }
 
 impl Drop for CompanionLink {
     fn drop(&mut self) {
-        let _ = within(&self.runtime, LIMIT, self.device.disconnect());
+        let _ = within(&self.radio.runtime, LIMIT, self.device.disconnect());
     }
 }
 
@@ -410,7 +431,7 @@ impl Air for Radio {
             "repeater waiting for an update",
         )?;
         say("Restarting it into its bootloader.");
-        self.connect(&advert)
+        self.connect(&advert.device)
             .map_err(|e| format!("Can't connect to the repeater over Bluetooth: {e}"))?;
         // The restart may cut the answer off; finding the bootloader tells.
         if let Ok((control, _notes)) = self.listen(&advert.device, CONTROL_POINT) {
@@ -432,6 +453,7 @@ impl Air for Radio {
         sent: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String> {
         for attempt in 1..=TRIES {
+            let mut percent = 0;
             let result = self.bootloader(mac, say).and_then(|mut link| {
                 say(&format!(
                     "Sending the firmware to the bootloader ({attempt} of {TRIES})."
@@ -439,6 +461,7 @@ impl Air for Radio {
                 let mut shown = 0;
                 ble_dfu::send(&mut link, bin, dat, &mut |done, all| {
                     sent(done, all);
+                    percent = done * 100 / all.max(1);
                     let quarter = done * 4 / all;
                     if (1..4).contains(&quarter) && quarter != shown {
                         shown = quarter;
@@ -448,7 +471,7 @@ impl Air for Radio {
             });
             match result {
                 Ok(()) => return Ok(()),
-                Err(e) => say(&format!("The transfer failed: {e}")),
+                Err(e) => say(&format!("The transfer failed at {percent}%: {e}")),
             }
             std::thread::sleep(Duration::from_secs(1));
         }

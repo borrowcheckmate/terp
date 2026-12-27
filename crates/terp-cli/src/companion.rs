@@ -51,6 +51,11 @@ pub trait Transport {
     fn send(&mut self, frame: &[u8]) -> Result<(), String>;
     /// The next frame, or `None` when none came `within`.
     fn recv(&mut self, within: Duration) -> Result<Option<Vec<u8>>, String>;
+    /// Connects to the same companion again, after the connection was lost.
+    /// Serial and TCP keep theirs.
+    fn reconnect(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The framing over USB and TCP: `<` and a 16-bit length to the companion,
@@ -160,11 +165,24 @@ impl<T: Transport> Companion<T> {
             link,
             pushes: VecDeque::new(),
         };
-        companion.ask(&[DEVICE_QUERY, 3], DEVICE_INFO, "the device query")?;
+        companion.greet()?;
+        Ok(companion)
+    }
+
+    fn greet(&mut self) -> Result<(), String> {
+        self.ask(&[DEVICE_QUERY, 3], DEVICE_INFO, "the device query")?;
         let mut start = vec![APP_START, 0, 0, 0, 0, 0, 0, 0];
         start.extend_from_slice(b"terp");
-        companion.ask(&start, SELF_INFO, "the start")?;
-        Ok(companion)
+        self.ask(&start, SELF_INFO, "the start")?;
+        Ok(())
+    }
+
+    /// Connects to the same companion again, and starts as a new app.
+    pub fn reconnect(&mut self) -> Result<(), String> {
+        // They told of the old connection. Messages stay in the companion.
+        self.pushes.clear();
+        self.link.reconnect()?;
+        self.greet()
     }
 
     /// The next answer of the companion itself, keeping pushes for later.

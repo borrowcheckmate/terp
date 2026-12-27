@@ -34,7 +34,9 @@ impl Hardware for Fake {
     }
 
     fn connect(&mut self, _: usize) -> Result<Sim, String> {
-        Ok(Sim::new(self.mesh.clone()))
+        let mut sim = Sim::new(self.mesh.clone());
+        sim.line = self.air.line.clone();
+        Ok(sim)
     }
 
     fn air(&mut self) -> Result<&mut dyn Air, String> {

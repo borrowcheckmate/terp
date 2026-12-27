@@ -159,6 +159,9 @@ impl Transport for Box<dyn Transport> {
     fn recv(&mut self, within: Duration) -> Result<Option<Vec<u8>>, String> {
         (**self).recv(within)
     }
+    fn reconnect(&mut self) -> Result<(), String> {
+        (**self).reconnect()
+    }
 }
 
 /// Without Bluetooth, for reading only.
