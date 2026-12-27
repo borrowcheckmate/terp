@@ -91,6 +91,7 @@ fn convert_prefs(prefs: &Prefs, out: &mut Converted) {
         ("name", "node.name"),
         ("pass", "remote.password"),
         ("ro_pass", "ro.password"),
+        ("guest", "guest.password"),
         ("owner", "owner.info"),
         ("f_adv_int", "flood.advert.interval"),
         ("radio.sf", "radio.spreading_factor"),
@@ -164,9 +165,6 @@ fn convert_prefs(prefs: &Prefs, out: &mut Converted) {
         }
     }
 
-    if get("guest").is_some_and(|password| !password.is_empty()) {
-        out.lose("the guest password");
-    }
     if number("repeat.f_max").is_some_and(|hops| hops < 63) {
         out.lose("the hop limit for messages with a region");
     }
