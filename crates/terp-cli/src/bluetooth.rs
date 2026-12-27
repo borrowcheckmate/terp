@@ -28,6 +28,8 @@ const SCAN: Duration = Duration::from_secs(5);
 const SCANS: usize = 12;
 /// Far longer than a device that is still there needs for anything.
 const LIMIT: Duration = Duration::from_secs(30);
+/// What btleplug gives for every device on macOS, which shows no addresses.
+const NO_ADDRESS: &str = "00:00:00:00:00:00";
 /// What makes the official firmware restart into its bootloader.
 const START_APPLICATION: [u8; 2] = [0x01, 0x04];
 /// The Nordic UART service of the companion firmware, and its two characteristics.
@@ -50,7 +52,8 @@ pub fn is_hand_over(name: &str) -> bool {
 
 fn is_mac(address: &str) -> bool {
     let bytes = address.as_bytes();
-    bytes.len() == 17
+    address != NO_ADDRESS
+        && bytes.len() == 17
         && bytes.iter().enumerate().all(|(i, b)| {
             if i % 3 == 2 {
                 *b == b':'
@@ -72,7 +75,7 @@ fn near(mac: &str) -> [String; 2] {
 }
 
 /// Which of the `addresses` waiting is our board: `None` while none waits.
-/// Fails when it can't tell. macOS gives its own identifiers, not addresses.
+/// Fails when it can't tell, as on macOS with two boards.
 pub fn pick(addresses: &[String], mac: Option<&str>) -> Result<Option<usize>, String> {
     let mut waiting: Vec<usize> = (0..addresses.len()).collect();
     if let Some(mac) = mac.filter(|m| is_mac(m))
@@ -281,9 +284,20 @@ impl Radio {
     }
 }
 
-/// Finds the one bootloader nearby and connects to it.
+/// Finds the one bootloader nearby and connects to it. The official firmware,
+/// when it waits after `start ota`, is first asked for its bootloader.
 pub fn connect(say: &mut dyn FnMut(&str)) -> Result<Bootloader, String> {
-    Radio::new()?.bootloader(None, say)
+    let mut radio = Radio::new()?;
+    let service = uuid(SERVICE);
+    let near = radio.scan(SCAN)?;
+    if near.iter().any(|a| is_hand_over(&a.name))
+        && !near
+            .iter()
+            .any(|a| is_bootloader(&a.name, a.services.contains(&service)))
+    {
+        radio.hand_over(None)?;
+    }
+    radio.bootloader(None, say)
 }
 
 /// A connection to a bootloader, as [`Link`] wants it.
@@ -476,9 +490,9 @@ mod tests {
         assert_eq!(at(&[], mac), Ok(None));
         assert!(at(&["A", "B"], None).unwrap_err().contains("2 boards wait"));
         assert!(
-            at(&["A", "B"], mac).is_err(),
-            "macOS identifiers say nothing of the address"
+            at(&[NO_ADDRESS, NO_ADDRESS], mac).is_err(),
+            "macOS shows no addresses"
         );
-        assert_eq!(at(&["A"], mac), Ok(Some(0)));
+        assert_eq!(at(&[NO_ADDRESS], mac), Ok(Some(0)));
     }
 }

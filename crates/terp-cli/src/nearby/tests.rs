@@ -174,6 +174,19 @@ fn a_repeater_that_does_not_answer() {
 }
 
 #[test]
+fn asks_again_and_takes_no_late_answer_for_another() {
+    let mut run = Run::new(vec![repeater("Tower", KEY_A)]);
+    read_only(&mut run, "Tower", "secret").unwrap();
+    let mut late = repeater("Tower", KEY_A);
+    late.late_every = Some(30);
+    let mut slow = Run::new(vec![late]);
+    read_only(&mut slow, "Tower", "secret").unwrap();
+    let asked = |run: &Run| run.mesh.borrow()[0].commands.len();
+    assert!(asked(&slow) >= asked(&run) + 2, "some were asked again");
+    assert_eq!(slow.files(), run.files());
+}
+
+#[test]
 fn a_lost_connection_saves_nothing_halfway() {
     let mut run = Run::new(vec![repeater("Tower", KEY_A)]);
     let error = run
@@ -288,6 +301,21 @@ fn updates_an_official_repeater_through_its_hand_over() {
             .contains(&"start ota".to_owned())
     );
     assert!(!run.output().contains("Warning: the bootloader"));
+}
+
+#[test]
+fn updates_a_repeater_whose_answer_to_ota_start_is_lost() {
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
+    run.mesh.borrow_mut()[0].loses_ota = true;
+    run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
+        .unwrap();
+    assert!(run.output().contains("No answer to 'ota start'"));
+    let sent = run.mesh.borrow()[0]
+        .commands
+        .iter()
+        .filter(|c| *c == "ota start")
+        .count();
+    assert_eq!(sent, 1);
 }
 
 #[test]
