@@ -74,7 +74,7 @@ The second transmitter, the attacker, keeps to the duty cycle like a real radio.
 
 - **Junk on an unknown channel:** group messages on a channel that no repeater has the key
   for. A repeater can't tell them from messages on a private channel, so both firmwares have
-  to repeat them.
+  to repeat them. The work on this is in [issue 11](https://github.com/borrowcheckmate/terp/issues/11).
 - **Junk on the Public channel:** made-up contents sealed with the key of the Public channel,
   which everyone has. Terp opens them and drops what isn't text; the official firmware repeats them.
 - **Replayed messages:** real messages from earlier, sent again unchanged. A repeater can only
@@ -84,6 +84,8 @@ The second transmitter, the attacker, keeps to the duty cycle like a real radio.
 - **Adverts of new nodes:** adverts of ever new made-up nodes.
 - **Flooded direct-message spam:** direct messages between made-up nodes, flooded as to a
   contact without a route. A repeater can't read them, so it can only limit their rate.
+  When the spammer reaches several repeaters, each passes its own share
+  ([issue 99](https://github.com/borrowcheckmate/terp/issues/99)).
 - **Messages in another region:** group messages with the transport code of `eu` instead of `nl`.
 
 The [playback page](https://borrowcheckmate.github.io/terp/tools/mesh-viewer.html) shows the

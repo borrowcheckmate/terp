@@ -16,10 +16,10 @@ Terp is a firmware for MeshCore repeaters: radios that pass messages on, so that
 | Heltec T096 | Tested |
 | RAK4631 | Tested |
 | Seeed Solar P1 | Tested |
-| Seeed Solar P1 Pro | Not tested. The same board as the P1, with a GPS that stays off |
+| Seeed Solar P1 Pro | Runs Terp since 27 December 2026. The same board as the P1, with a GPS that stays off |
 | Seeed XIAO nRF52840 | Tested |
 
-With Terp itself only the RAK4631 has run on a real mesh: [what ran and what didn't](https://github.com/borrowcheckmate/terp/issues/112). For the other boards "Tested" is what the original project, [neilalexander/mcrs](https://github.com/neilalexander/mcrs), reports.
+With Terp itself only the RAK4631 and the Solar P1 Pro have run on a real mesh: [what ran on the RAK4631 and what didn't](https://github.com/borrowcheckmate/terp/issues/112). For the other boards "Tested" is what the original project, [neilalexander/mcrs](https://github.com/neilalexander/mcrs), reports.
 
 ## Before you begin
 

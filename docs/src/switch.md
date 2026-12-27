@@ -5,7 +5,7 @@ Your repeater has a private key, which is its identity. Without that key it come
 - **nRF boards** (RAK4631, Solar P1 and P1 Pro, XIAO nRF52840, T096) take over the key and the settings at the first start of Terp.
 - **Heltec V3, V4 and WSL3** do the same, in one of two ways. Install the `-merged.bin` file over USB **without erasing the flash first**: do not choose "erase" in a flash tool. Or, without opening the case, [use the update page of the official firmware](switch.md#through-the-official-update-page).
 
-On a RAK4631 this has been tested over USB, from the official firmware and from the Dutch MeshCore one, and from Dutch MeshCore over the air with [`terp nearby`](install.md#a-repeater-out-of-reach). The other boards have only been tested in simulation.
+On a RAK4631 this has been tested over USB, from the official firmware and from the Dutch MeshCore one, and from Dutch MeshCore over the air with [`terp nearby`](install.md#a-repeater-out-of-reach). A Solar P1 Pro went from Dutch MeshCore to Terp over the air too. The other boards have only been tested in simulation.
 
 If Terp was installed over USB on a Heltec board before, its settings from then are still there, and Terp uses those instead of the official ones. To take over the official ones, remove them first:
 
@@ -16,6 +16,28 @@ espflash erase-region 0x620000 0x40000
 Not everything can be taken over. The list below shows what is kept and what is not. After switching, check the settings with `export config`.
 
 So always make a backup first. You need a USB cable and a computer.
+
+## What is different
+
+| | Official 1.19.0 | Terp |
+| --- | --- | --- |
+| A routed packet the next repeater didn't pass on | Lost | Sent again, up to 3 times |
+| Floods the neighbours already have | Repeated | Left out when a lot is on the air |
+| Packets remembered, against replays | 160 | 1024 to 2048 |
+| Junk on the Public and hashtag channels | Repeated | Dropped |
+| Adverts of one node | Repeated | 3, then one an hour |
+| Flooded direct messages | No limit | 20 a minute, 5 while busy |
+| Sheds floods of other regions while busy | No | Optional, `dc.gate`, off by default |
+| Checks that the channel is free before sending | Off by default | On |
+| Radio that fails | Halts if it fails to start | Retries and resets it, the watchdog reboots as a last resort |
+| Power cut while saving settings | Can lose them | Keeps the previous ones |
+| Room server | On a device of its own | Next to the repeater, off by default |
+| Telnet and MQTT reports over Wi-Fi | No | On Heltec boards |
+| Boards | Many | 7 |
+| Sensors | Many, and GPS | Temperature of the chip; on the RAK4631 also the I²C sensors of the official firmware and a RAK12500 or serial GPS |
+| In use | Widely | Little |
+
+What this does to the messages that arrive is on the [simulated mesh](simulated-mesh.md) page.
 
 ## What is taken over
 
