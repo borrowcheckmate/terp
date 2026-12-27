@@ -37,7 +37,9 @@ terp firmware              # download the newest firmware for all boards
 terp update                # install the newest on an nRF board, or name a file
 terp update --bluetooth    # the same over Bluetooth
 terp switch rak4631        # from the official firmware to Terp, with a backup
-terp nearby "Tower"                       # read a repeater over the mesh, through a companion
+terp nearby "Tower"        # read a repeater over the mesh, through a companion
+terp nearby "Tower" --status   # only how it is doing; --details for more
+terp                       # status and updates over the air, one screen at a time
 ```
 
 `update` restarts the board into its update mode, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again with the name of the file finishes the job, without the comparison.
@@ -48,7 +50,7 @@ Without a file, `update` asks the board what it is and takes the newest developm
 
 With `--bluetooth` the firmware goes over Bluetooth, to an nRF board with the OTAFIX bootloader. With a USB cable `terp` sends `ota start` over it and checks the key and settings afterwards. Without one, log in to the repeater from the MeshCore app, send `ota start`, and run `terp update --bluetooth` with the file's name near it. On macOS, allow the terminal to use Bluetooth when it asks.
 
-`nearby` reaches a repeater out of reach of a cable, through your companion radio: see [A repeater out of reach](install.md#a-repeater-out-of-reach).
+`nearby` reaches a repeater out of reach of a cable, through your companion radio, and `terp` without a command (or `terp tui`) does its status and update on screens: see [A repeater out of reach](install.md#a-repeater-out-of-reach). Without a terminal, `terp` alone prints its help.
 
 `status` ends with exit status 1 when a part of the self-test failed, so a script can check a repeater. With more than one USB port, add `--port` and the port that `terp ports` lists.
 
@@ -60,7 +62,7 @@ cargo install --path crates/terp-cli
 
 ## In a window
 
-`terp-desktop` does the same in a window, on macOS, Windows and Linux: read a repeater on a USB cable with its self-test, change the settings that owners change most, download the firmware for all boards, and update an nRF board over USB or Bluetooth, also without internet. It asks before an update, and compares the key and settings afterwards. Reaching a repeater through a companion radio is only in `terp nearby`.
+`terp-desktop` does the same in a window, on macOS, Windows and Linux: read a repeater on a USB cable with its self-test, change the settings that owners change most, download the firmware for all boards, and update an nRF board over USB or Bluetooth, also without internet. It asks before an update, and compares the key and settings afterwards. Reaching a repeater through a companion radio is only in `terp` in the terminal.
 
 Under "New board" it installs Terp on any board on a USB cable, Heltec boards too, with your name, password, place, power, regions and Wi-Fi filled in. It takes the newest firmware, or the file you name: a `-dfu-ota.zip` for an nRF board, a `-merged.bin` for a Heltec. It refuses a port or flash size of another board. Settings that Terp saved on the board earlier win over the form; the app says so when it finds them. "Switch from the official firmware" does what `terp switch` does. MQTT, Telnet, the room and pasted region commands are only on the [setup page](setup.md). Neither has been tried on a board yet.
 

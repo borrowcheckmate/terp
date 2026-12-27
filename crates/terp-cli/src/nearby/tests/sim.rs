@@ -3,6 +3,9 @@
 //! guest login, and a command whose timestamp is not newer than the last is
 //! ignored. Bluetooth is simulated too.
 
+mod doing;
+mod line;
+
 use super::super::*;
 use crate::companion::REPEATER;
 use std::cell::RefCell;
@@ -11,31 +14,46 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-pub(super) const KEY_A: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
-pub(super) const KEY_B: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+pub(crate) use doing::Heard;
+use doing::{diagnostics, stats};
+pub(crate) use line::Line;
+
+pub(crate) const KEY_A: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+pub(crate) const KEY_B: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
 const ESTIMATE_MS: u32 = 400;
 
 #[derive(Clone)]
-pub(super) struct Repeater {
-    pub(super) name: String,
-    pub(super) key: [u8; 32],
-    pub(super) password: String,
-    pub(super) board: String,
-    pub(super) version: String,
-    pub(super) settings: BTreeMap<String, String>,
-    pub(super) battery_mv: u16,
-    pub(super) answers: bool,
+pub(crate) struct Repeater {
+    pub(crate) name: String,
+    pub(crate) key: [u8; 32],
+    pub(crate) password: String,
+    pub(crate) board: String,
+    pub(crate) version: String,
+    pub(crate) settings: BTreeMap<String, String>,
+    pub(crate) battery_mv: u16,
+    pub(crate) answers: bool,
     /// The answer to `ota start` or `start ota`, which only then is known.
-    pub(super) ota: Option<String>,
+    pub(crate) ota: Option<String>,
     /// The key it answers to `get public.key`, when not its own.
-    pub(super) claims: Option<String>,
-    pub(super) admin: bool,
-    pub(super) last_timestamp: u32,
-    pub(super) commands: Vec<String>,
+    pub(crate) claims: Option<String>,
+    pub(crate) admin: bool,
+    pub(crate) last_timestamp: u32,
+    pub(crate) commands: Vec<String>,
     /// Every how many commands an answer comes only after the next command.
-    pub(super) late_every: Option<usize>,
+    pub(crate) late_every: Option<usize>,
     /// Its answer to `ota start` or `start ota` gets lost.
-    pub(super) loses_ota: bool,
+    pub(crate) loses_ota: bool,
+    /// Its `RepeaterStats` after the battery.
+    pub(crate) stats: Vec<u8>,
+    /// What it answers to the questions about how it is doing.
+    pub(crate) diagnostics: BTreeMap<String, String>,
+    /// A command, `status` or `neighbours request`, that gets no answer, or
+    /// `more neighbours` for all requests after the first.
+    pub(crate) deaf_to: &'static str,
+    /// What the neighbours request gives, or `None` for firmware without it.
+    pub(crate) neighbours: Option<Vec<Heard>>,
+    /// What came to it over the mesh: logins, status requests and commands.
+    pub(crate) asked: Vec<String>,
     late: Vec<Vec<u8>>,
 }
 
@@ -43,7 +61,7 @@ fn key(hex: &str) -> [u8; 32] {
     std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
 }
 
-pub(super) fn repeater(name: &str, hex: &str) -> Repeater {
+pub(crate) fn repeater(name: &str, hex: &str) -> Repeater {
     let settings = [("name", name), ("radio", "869.618,62.5,8,8"), ("tx", "22")];
     Repeater {
         name: name.into(),
@@ -64,6 +82,11 @@ pub(super) fn repeater(name: &str, hex: &str) -> Repeater {
         commands: Vec::new(),
         late_every: None,
         loses_ota: false,
+        stats: stats(),
+        diagnostics: diagnostics(),
+        deaf_to: "",
+        neighbours: Some(vec![([0xb2; 4], 125, 30)]),
+        asked: Vec::new(),
         late: Vec::new(),
     }
 }
@@ -79,6 +102,9 @@ impl Repeater {
         match command {
             "ver" => self.version.clone(),
             "board" => self.board.clone(),
+            question if self.diagnostics.contains_key(question) => {
+                self.diagnostics[question].clone()
+            }
             "get public.key" => format!("> {}", self.claims.clone().unwrap_or_else(own)),
             "ota start" | "start ota" if self.ota.is_some() => self.ota.clone().unwrap(),
             _ => {
@@ -91,16 +117,17 @@ impl Repeater {
     }
 }
 
-pub(super) type Mesh = Rc<RefCell<Vec<Repeater>>>;
+pub(crate) type Mesh = Rc<RefCell<Vec<Repeater>>>;
 
 /// The companion. `drop_after` loses the connection after that many frames.
-pub(super) struct Sim {
+pub(crate) struct Sim {
     mesh: Mesh,
-    pub(super) clock_ahead: u32,
+    pub(crate) clock_ahead: u32,
     inbox: VecDeque<Vec<u8>>,
     out: VecDeque<Vec<u8>>,
-    pub(super) drop_after: Option<usize>,
+    pub(crate) drop_after: Option<usize>,
     received: usize,
+    pub(crate) line: Rc<RefCell<Line>>,
 }
 
 fn now() -> u32 {
@@ -115,6 +142,18 @@ fn find(mesh: &[Repeater], prefix: &[u8]) -> Option<usize> {
 }
 
 impl Sim {
+    pub(crate) fn new(mesh: Mesh) -> Self {
+        Self {
+            mesh,
+            clock_ahead: 100,
+            inbox: VecDeque::new(),
+            out: VecDeque::new(),
+            drop_after: None,
+            received: 0,
+            line: Rc::default(),
+        }
+    }
+
     fn sent(&self, tag: [u8; 4]) -> Vec<u8> {
         [vec![6, 1], tag.to_vec(), ESTIMATE_MS.to_le_bytes().to_vec()].concat()
     }
@@ -154,6 +193,9 @@ impl Sim {
             26 => {
                 let password = String::from_utf8_lossy(&data[33..]).into_owned();
                 let mut pushes = vec![];
+                if let Some(i) = find(&mesh, &data[1..33]) {
+                    mesh[i].asked.push("login".into());
+                }
                 if let Some(r) = find(&mesh, &data[1..33]).map(|i| &mut mesh[i])
                     && r.answers
                     && (password.is_empty() || password == r.password)
@@ -184,7 +226,8 @@ impl Sim {
                     && r.answers
                 {
                     r.commands.push(text.clone());
-                    if r.admin && timestamp > r.last_timestamp {
+                    r.asked.push(text.clone());
+                    if r.admin && timestamp > r.last_timestamp && text != r.deaf_to {
                         r.last_timestamp = timestamp;
                         let answer = (number + &r.cli(&text)).into_bytes();
                         let answer = [
@@ -210,21 +253,17 @@ impl Sim {
             10 => (vec![self.inbox.pop_front().unwrap_or(vec![10])], vec![]),
             50 => {
                 let tag = [9, 8, 7, 6];
+                // By now minutes have passed, more than the questions of a read add
+                // to a timestamp. The repeater takes nothing older from then on.
+                self.clock_ahead += 300;
+                let time = time + 300;
                 let mut pushes = vec![];
-                if let Some(r) = find(&mesh, &data[1..33]).map(|i| &mesh[i])
+                if let Some(r) = find(&mesh, &data[1..33]).map(|i| &mut mesh[i])
                     && r.answers
-                    && r.admin
-                    && data[33] == 1
+                    && let Some(answer) = r.answer_request(&data[33..])
                 {
-                    pushes.push(
-                        [
-                            vec![0x8C, 0],
-                            tag.to_vec(),
-                            r.battery_mv.to_le_bytes().to_vec(),
-                            vec![0; 56],
-                        ]
-                        .concat(),
-                    );
+                    r.last_timestamp = r.last_timestamp.max(time);
+                    pushes.push([vec![0x8C, 0], tag.to_vec(), answer].concat());
                 }
                 (vec![self.sent(tag)], pushes)
             }
@@ -242,7 +281,10 @@ impl Sim {
 impl Transport for Sim {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
         self.received += 1;
-        if self.drop_after.is_some_and(|n| self.received > n) {
+        if frame[0] == 1 {
+            self.line.borrow_mut().starts += 1;
+        }
+        if self.line.borrow().lost || self.drop_after.is_some_and(|n| self.received > n) {
             return Err("Lost the connection to the companion.".into());
         }
         // Answers over the mesh come after the companion's own.
@@ -255,18 +297,31 @@ impl Transport for Sim {
     fn recv(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
         Ok(self.out.pop_front())
     }
+
+    fn reconnect(&mut self) -> Result<(), String> {
+        self.line.borrow_mut().connect()?;
+        // Nothing of the old connection is left.
+        self.out.clear();
+        Ok(())
+    }
 }
 
 /// Bluetooth, whose install puts `version` on the first repeater.
 #[derive(Default)]
-pub(super) struct Bluetooth {
-    mesh: Option<Mesh>,
-    pub(super) busy: bool,
-    pub(super) calls: Vec<String>,
+pub(crate) struct Bluetooth {
+    pub(crate) mesh: Option<Mesh>,
+    /// Every transfer breaks off.
+    pub(crate) fails: bool,
+    pub(crate) busy: bool,
+    pub(crate) calls: Vec<String>,
     /// After the update: the version, settings that changed, and a new key.
-    pub(super) version: String,
-    pub(super) changes: Vec<(&'static str, &'static str)>,
-    pub(super) new_key: bool,
+    pub(crate) version: String,
+    pub(crate) changes: Vec<(&'static str, &'static str)>,
+    pub(crate) new_key: bool,
+    /// The repeater answers nothing after it.
+    pub(crate) silent: bool,
+    /// The companion's connection.
+    pub(crate) line: Rc<RefCell<Line>>,
 }
 
 impl Air for Bluetooth {
@@ -279,7 +334,7 @@ impl Air for Bluetooth {
         }
     }
 
-    fn hand_over(&mut self, mac: Option<&str>) -> Result<(), String> {
+    fn hand_over(&mut self, mac: Option<&str>, _: &mut dyn FnMut(&str)) -> Result<(), String> {
         self.calls.push(format!("hand over {mac:?}"));
         Ok(())
     }
@@ -289,13 +344,25 @@ impl Air for Bluetooth {
         bin: &[u8],
         _: &[u8],
         mac: Option<&str>,
-        _: &mut dyn FnMut(&str),
+        say: &mut dyn FnMut(&str),
+        sent: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String> {
         self.calls.push(format!("install {} {mac:?}", bin.len()));
+        {
+            let mut line = self.line.borrow_mut();
+            line.lost = line.breaks;
+        }
+        sent(bin.len() / 2, bin.len());
+        if self.fails {
+            say("The transfer failed at 50%: Bluetooth: the connection broke.");
+            return Err(format!("The transfer failed 5 times. {WAITING}"));
+        }
+        sent(bin.len(), bin.len());
         let mesh = self.mesh.as_ref().unwrap();
         let r = &mut mesh.borrow_mut()[0];
         r.version.clone_from(&self.version);
         r.admin = false;
+        r.answers = !self.silent;
         for (k, v) in &self.changes {
             r.settings.insert((*k).into(), (*v).into());
         }
@@ -309,11 +376,11 @@ impl Air for Bluetooth {
 }
 
 /// One run of the tool, with what it said and asked.
-pub(super) struct Run {
-    pub(super) mesh: Mesh,
-    pub(super) out: PathBuf,
+pub(crate) struct Run {
+    pub(crate) mesh: Mesh,
+    pub(crate) out: PathBuf,
     said: Vec<String>,
-    pub(super) prompts: Vec<String>,
+    pub(crate) prompts: Vec<String>,
 }
 
 fn folder() -> PathBuf {
@@ -326,7 +393,7 @@ fn folder() -> PathBuf {
 }
 
 impl Run {
-    pub(super) fn new(repeaters: Vec<Repeater>) -> Self {
+    pub(crate) fn new(repeaters: Vec<Repeater>) -> Self {
         Run {
             mesh: Rc::new(RefCell::new(repeaters)),
             out: folder(),
@@ -335,7 +402,7 @@ impl Run {
         }
     }
 
-    pub(super) fn tool(
+    pub(crate) fn tool(
         &mut self,
         wanted: &str,
         password: &str,
@@ -343,21 +410,15 @@ impl Run {
         air: &mut Bluetooth,
         sim: impl FnOnce(&mut Sim),
     ) -> Result<(), String> {
-        let mut link = Sim {
-            mesh: self.mesh.clone(),
-            clock_ahead: 100,
-            inbox: VecDeque::new(),
-            out: VecDeque::new(),
-            drop_after: None,
-            received: 0,
-        };
+        let mut link = Sim::new(self.mesh.clone());
+        link.line = air.line.clone();
         sim(&mut link);
         air.mesh = Some(self.mesh.clone());
         let mut companion = Companion::start(link)?;
         let request = Request {
             repeater: wanted,
             out: &self.out,
-            firmware: firmware.map(|f| (f, vec![0; 1000], vec![0; 14])),
+            firmware: firmware.map(|f| (f.to_owned(), vec![0; 1000], vec![0; 14])),
         };
         let (said, prompts) = (&mut self.said, &mut self.prompts);
         let mut password = |p: &str| {
@@ -371,6 +432,7 @@ impl Run {
             &mut |t| said.push(t.to_owned()),
             air,
             &Stamp::at(1_766_000_000),
+            &mut (),
         );
         if let Err(e) = &result {
             self.said.push(e.clone());
@@ -378,7 +440,7 @@ impl Run {
         result
     }
 
-    pub(super) fn files(&self) -> Vec<String> {
+    pub(crate) fn files(&self) -> Vec<String> {
         let mut names: Vec<PathBuf> = std::fs::read_dir(&self.out)
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -390,11 +452,11 @@ impl Run {
             .collect()
     }
 
-    pub(super) fn output(&self) -> String {
+    pub(crate) fn output(&self) -> String {
         self.said.join("\n")
     }
 }
 
-pub(super) fn read_only(run: &mut Run, wanted: &str, password: &str) -> Result<(), String> {
+pub(crate) fn read_only(run: &mut Run, wanted: &str, password: &str) -> Result<(), String> {
     run.tool(wanted, password, None, &mut Bluetooth::default(), |_| {})
 }

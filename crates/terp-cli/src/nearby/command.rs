@@ -6,19 +6,32 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Request, Stamp, run};
+use super::{Firmware, Request, Stamp, details, login, logout, run, status};
 use crate::bluetooth::Radio;
 use crate::companion::{Companion, Stream, Transport};
 
 /// How to use it.
 pub const USAGE: &str =
     "Usage: terp nearby <repeater> [--ble [name] | --serial <port> | --tcp <host:port>]
-                   [--out <folder>] [--firmware <file>-dfu-ota.zip]";
+                   [--status [--details] | --out <folder> --firmware <file>-dfu-ota.zip]";
+
+/// Reads a `-dfu-ota.zip` for [`Request::firmware`].
+pub fn load(file: &str) -> Result<Firmware, String> {
+    let zip = std::fs::read(file).map_err(|e| format!("Can't read {file}: {e}"))?;
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(file);
+    let package = crate::package::read(&zip)
+        .map_err(|e| format!("{name} is damaged or not a DFU package: {e}"))?;
+    Ok((name.to_owned(), package.bin, package.dat))
+}
 
 /// Runs `terp nearby` with the arguments after `nearby`.
 pub fn main(args: &[String]) -> Result<(), String> {
     let (mut repeater, mut via, mut out, mut firmware) =
         (None, ("--ble", None), ".".to_owned(), None);
+    let (mut only_status, mut in_detail) = (false, false);
     let mut rest = args.iter().peekable();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -29,6 +42,8 @@ pub fn main(args: &[String]) -> Result<(), String> {
                     Some(rest.next().ok_or(USAGE)?.clone()),
                 )
             }
+            "--status" => only_status = true,
+            "--details" => in_detail = true,
             "--out" => out = rest.next().ok_or(USAGE)?.clone(),
             "--firmware" => firmware = Some(rest.next().ok_or(USAGE)?.clone()),
             other if !other.starts_with("--") && repeater.is_none() => {
@@ -38,19 +53,10 @@ pub fn main(args: &[String]) -> Result<(), String> {
         }
     }
     let repeater = repeater.ok_or(USAGE)?;
-    let firmware = match &firmware {
-        Some(file) => {
-            let zip = std::fs::read(file).map_err(|e| format!("Can't read {file}: {e}"))?;
-            let name = Path::new(file)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(file);
-            let package = crate::package::read(&zip)
-                .map_err(|e| format!("{name} is damaged or not a DFU package: {e}"))?;
-            Some((name, package.bin, package.dat))
-        }
-        None => None,
-    };
+    if (only_status && firmware.is_some()) || (in_detail && !only_status) {
+        return Err(USAGE.into());
+    }
+    let firmware = firmware.as_deref().map(load).transpose()?;
     let request = Request {
         repeater: &repeater,
         out: Path::new(&out),
@@ -82,6 +88,20 @@ pub fn main(args: &[String]) -> Result<(), String> {
         ),
     };
     let mut companion = Companion::start(link).map_err(reach)?;
+    if only_status {
+        let mut on = login(&mut companion, &repeater, &mut ask_password, &mut say)?;
+        let looked = status(&mut companion, &mut on, &mut say, &mut ()).and_then(|lines| {
+            lines.iter().for_each(|line| say(line));
+            if in_detail {
+                say("");
+                let lines = details(&mut companion, &mut on, &mut say, &mut ())?;
+                lines.iter().for_each(|line| say(line));
+            }
+            Ok(())
+        });
+        logout(&mut companion, &on);
+        return looked;
+    }
     match radio {
         Ok(mut air) => run(
             &mut companion,
@@ -90,6 +110,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
             &mut say,
             &mut air,
             &Stamp::now(),
+            &mut (),
         ),
         Err(e) if request.firmware.is_some() => Err(format!("Bluetooth isn't available: {e}")),
         // Reading needs no Bluetooth here; only the update does.
@@ -100,6 +121,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
             &mut say,
             &mut NoAir,
             &Stamp::now(),
+            &mut (),
         ),
     }
 }
@@ -137,6 +159,9 @@ impl Transport for Box<dyn Transport> {
     fn recv(&mut self, within: Duration) -> Result<Option<Vec<u8>>, String> {
         (**self).recv(within)
     }
+    fn reconnect(&mut self) -> Result<(), String> {
+        (**self).reconnect()
+    }
 }
 
 /// Without Bluetooth, for reading only.
@@ -146,7 +171,7 @@ impl super::Air for NoAir {
     fn ready(&mut self) -> Result<(), String> {
         Err("Bluetooth isn't available.".into())
     }
-    fn hand_over(&mut self, _: Option<&str>) -> Result<(), String> {
+    fn hand_over(&mut self, _: Option<&str>, _: &mut dyn FnMut(&str)) -> Result<(), String> {
         self.ready()
     }
     fn install(
@@ -155,6 +180,7 @@ impl super::Air for NoAir {
         _: &[u8],
         _: Option<&str>,
         _: &mut dyn FnMut(&str),
+        _: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String> {
         self.ready()
     }

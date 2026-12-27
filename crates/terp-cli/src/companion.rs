@@ -51,6 +51,11 @@ pub trait Transport {
     fn send(&mut self, frame: &[u8]) -> Result<(), String>;
     /// The next frame, or `None` when none came `within`.
     fn recv(&mut self, within: Duration) -> Result<Option<Vec<u8>>, String>;
+    /// Connects to the same companion again, after the connection was lost.
+    /// Serial and TCP keep theirs.
+    fn reconnect(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The framing over USB and TCP: `<` and a 16-bit length to the companion,
@@ -160,11 +165,24 @@ impl<T: Transport> Companion<T> {
             link,
             pushes: VecDeque::new(),
         };
-        companion.ask(&[DEVICE_QUERY, 3], DEVICE_INFO, "the device query")?;
+        companion.greet()?;
+        Ok(companion)
+    }
+
+    fn greet(&mut self) -> Result<(), String> {
+        self.ask(&[DEVICE_QUERY, 3], DEVICE_INFO, "the device query")?;
         let mut start = vec![APP_START, 0, 0, 0, 0, 0, 0, 0];
         start.extend_from_slice(b"terp");
-        companion.ask(&start, SELF_INFO, "the start")?;
-        Ok(companion)
+        self.ask(&start, SELF_INFO, "the start")?;
+        Ok(())
+    }
+
+    /// Connects to the same companion again, and starts as a new app.
+    pub fn reconnect(&mut self) -> Result<(), String> {
+        // They told of the old connection. Messages stay in the companion.
+        self.pushes.clear();
+        self.link.reconnect()?;
+        self.greet()
     }
 
     /// The next answer of the companion itself, keeping pushes for later.
@@ -328,16 +346,29 @@ impl<T: Transport> Companion<T> {
             .map(|_| ())
     }
 
-    /// The battery of a repeater, in millivolts, from its status.
-    pub fn battery_mv(&mut self, contact: &Contact) -> Result<Option<u16>, String> {
+    /// A binary request to a repeater: its answer after the tag, if one came.
+    pub fn request(
+        &mut self,
+        contact: &Contact,
+        data: &[u8],
+        what: &str,
+    ) -> Result<Option<Vec<u8>>, String> {
         let mut frame = vec![BINARY_REQUEST];
         frame.extend_from_slice(&contact.key);
-        frame.push(STATUS_REQUEST);
-        let (wait, tag) = self.sent(&frame, "the status request")?;
+        frame.extend_from_slice(data);
+        let (wait, tag) = self.sent(&frame, what)?;
         let answer = self.push(wait, |p| {
             p.first() == Some(&BINARY_RESPONSE) && p.get(2..6) == Some(&tag[..])
         })?;
-        Ok(answer.and_then(|p| p.get(6..8).map(|b| u16::from_le_bytes([b[0], b[1]]))))
+        Ok(answer.map(|p| p[6..].to_vec()))
+    }
+
+    /// A repeater's answer to a status request: its `RepeaterStats`, as long
+    /// as its firmware has them.
+    pub fn status(&mut self, contact: &Contact) -> Result<Option<Vec<u8>>, String> {
+        let answer = self.request(contact, &[STATUS_REQUEST], "the status request")?;
+        // The battery, which every firmware has, comes first.
+        Ok(answer.filter(|stats| stats.len() >= 2))
     }
 
     /// Ends the login.

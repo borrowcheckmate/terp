@@ -1,5 +1,6 @@
 //! `terp`: manage a Terp or MeshCore repeater on a USB cable.
 
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -20,7 +21,10 @@ fn main() -> ExitCode {
         Some(_) => return fail("--port needs a port, such as --port /dev/cu.usbmodem101"),
         None => None,
     };
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     match args.first().map(String::as_str) {
+        None if terminal && port.is_none() => return tui(&[]),
+        Some("tui") => return tui(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -90,6 +94,13 @@ fn main() -> ExitCode {
     ) {
         Ok(Outcome::Done) => ExitCode::SUCCESS,
         Ok(Outcome::Refused) => ExitCode::from(1),
+        Err(e) => fail(&e),
+    }
+}
+
+fn tui(args: &[String]) -> ExitCode {
+    match terp_cli::tui::main(args) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&e),
     }
 }
