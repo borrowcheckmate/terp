@@ -47,6 +47,7 @@ bind_interrupts!(struct Irqs {
 
 #[embassy_executor::main]
 async fn main(_spawner: embassy_executor::Spawner) -> ! {
+    terp_nrf52840::boot::check_start();
     unsafe {
         embedded_alloc::init!(HEAP, HEAP_SIZE);
     }
@@ -152,7 +153,7 @@ async fn main(_spawner: embassy_executor::Spawner) -> ! {
                     usb.run().await;
                 }
             },
-            || watchdog.pet(),
+            || terp_nrf52840::boot::feed(&mut watchdog),
         )
         .await;
     if let Some(usb) = &mut usb {

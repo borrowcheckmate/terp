@@ -108,6 +108,7 @@ async fn unless_touched<T>(
     };
     match select(touched, io).await {
         Either::First(()) => {
+            crate::boot::proven();
             // Kept through the reset, for the bootloader to find.
             POWER
                 .gpregret()

@@ -9,12 +9,18 @@ MEMORY
   */
   /* Boards with S140 6.1.1 override the default origin at link time. */
   FLASH (rx)     : ORIGIN = DEFINED(__application_origin) ? __application_origin : 0x27000,
-                   LENGTH = 0xEB000 - (DEFINED(__application_origin) ? __application_origin : 0x27000)
+                   LENGTH = 0xEA000 - (DEFINED(__application_origin) ? __application_origin : 0x27000)
 
   /*
-     Nothing is linked into the next three regions. With no attributes, the linker never
+     Nothing is linked into the next four regions. With no attributes, the linker never
      picks them for a section by itself
 
+     The build that has worked, see src/boot.rs. The bootloader accepts no firmware
+     from here on, and keeps this page through updates
+  */
+  PROVEN         : ORIGIN = 0xEA000, LENGTH = 0xEB000 - 0xEA000
+
+  /*
      Holds the settings of an earlier version while the pages after it are overwritten
   */
   SPARE          : ORIGIN = 0xEB000, LENGTH = 0xED000 - 0xEB000
@@ -40,10 +46,12 @@ MEMORY
   RAM (rwx) :  ORIGIN = 0x20006000, LENGTH = 0x20040000 - 0x20006000
 }
 
+__proven_start = ORIGIN(PROVEN);
 __spare_start = ORIGIN(SPARE);
 __littlefs_start = ORIGIN(LITTLEFS);
 __littlefs_end = ORIGIN(LITTLEFS) + LENGTH(LITTLEFS);
 
 /* The linker doesn't check that memory regions stay apart */
-ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) <= ORIGIN(SPARE), "FLASH overlaps SPARE");
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) <= ORIGIN(PROVEN), "FLASH overlaps PROVEN");
+ASSERT(ORIGIN(PROVEN) + LENGTH(PROVEN) <= ORIGIN(SPARE), "PROVEN overlaps SPARE");
 ASSERT(ORIGIN(LITTLEFS) + LENGTH(LITTLEFS) <= ORIGIN(BOOTLOADER), "LITTLEFS overlaps BOOTLOADER");
