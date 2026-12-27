@@ -2,7 +2,7 @@
 
 use super::*;
 
-mod sim;
+pub(crate) mod sim;
 use sim::*;
 
 #[test]
@@ -227,8 +227,10 @@ fn updating(ota: &str, version: &str) -> (Run, Bluetooth) {
     let mut r = repeater("Tower", KEY_A);
     r.ota = Some(ota.into());
     r.version = version.into();
-    let mut air = Bluetooth::default();
-    air.version = "Terp 0.3.3+f271fdf1".into();
+    let air = Bluetooth {
+        version: "Terp 0.3.3+f271fdf1".into(),
+        ..Default::default()
+    };
     (Run::new(vec![r]), air)
 }
 

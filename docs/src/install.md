@@ -54,7 +54,17 @@ Updating to a newer version of Terp keeps the settings. An older version, or [MC
 
 ## A repeater out of reach
 
-`terp nearby` reads a repeater over the mesh through your companion radio, and saves its settings on your computer before an update. Within Bluetooth reach of an nRF board it also installs the update. Install [`terp`](commands.md#from-the-command-line) first:
+`terp nearby` reads a repeater over the mesh through your companion radio, and saves its settings on your computer before an update. Within Bluetooth reach of an nRF board it also installs the update. Install [`terp`](commands.md#from-the-command-line) first.
+
+To update without options to know, run `terp` on its own, within Bluetooth reach of the repeater:
+
+```sh
+terp
+```
+
+It opens one screen per step: choose your companion radio, choose the repeater (type to filter), type its admin password, and after it has read the repeater, confirm with "Update". It takes the newest firmware for the board, updates it over Bluetooth and checks it as `nearby --firmware` does, with the settings saved in the current folder. When the new firmware runs but some settings differ, it says so and lists them. Arrow keys and Enter or the mouse choose, and Esc goes back. Once the update has started, Esc and Ctrl-C ask before they stop it. Close the MeshCore app first. To install a file instead, run `terp tui --firmware terp-rak4631-<version>-dfu-ota.zip`. It needs the companion on Bluetooth. This has only run against a simulated companion, repeater and Bluetooth, not yet on a real radio.
+
+`terp nearby` does the same from one command, and can also only read:
 
 ```sh
 terp nearby "Tower"

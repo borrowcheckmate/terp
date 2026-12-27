@@ -12,6 +12,9 @@ Manage a Terp or MeshCore repeater on a USB cable.
 Usage: terp [--port <port>] <command>
 
 Commands:
+  tui [--firmware <file>-dfu-ota.zip]
+                        Update a repeater over the air, one screen at a time.
+                        `terp` alone opens it in a terminal
   ports                 List the USB ports that may be a repeater
   status                Firmware, key, self-test and status. Fails if a self-test part failed
   settings              The most used settings

@@ -116,10 +116,11 @@ fn within<T>(
 }
 
 /// A device seen in a scan.
-struct Advert {
+pub struct Advert {
     device: Peripheral,
     address: String,
-    name: String,
+    /// The name it advertises, which may be empty.
+    pub name: String,
     services: Vec<Uuid>,
 }
 
@@ -259,6 +260,15 @@ impl Radio {
         })
     }
 
+    /// The companion radios that advertise now.
+    pub fn companions(&self) -> Result<Vec<Advert>, String> {
+        let service = uuid(UART);
+        let mut found = self.scan(SCAN)?;
+        let _ = self.runtime.block_on(self.adapter.stop_scan());
+        found.retain(|a| a.services.contains(&service));
+        Ok(found)
+    }
+
     /// Connects to a companion radio: the one nearby, or the one with `name`.
     pub fn companion(&self, name: Option<&str>) -> Result<CompanionLink, String> {
         let service = uuid(UART);
@@ -267,7 +277,12 @@ impl Radio {
             None,
             "companion radio",
         )?;
-        self.connect(&advert)?;
+        self.link(&advert)
+    }
+
+    /// Connects to a companion radio that was found.
+    pub fn link(&self, advert: &Advert) -> Result<CompanionLink, String> {
+        self.connect(advert)?;
         let (_, notes) = self.listen(&advert.device, UART_TX)?;
         let rx = advert
             .device
@@ -277,7 +292,7 @@ impl Radio {
             .ok_or("The companion has no UART service.")?;
         Ok(CompanionLink {
             runtime: self.runtime.clone(),
-            device: advert.device,
+            device: advert.device.clone(),
             rx,
             notes,
         })
@@ -295,7 +310,7 @@ pub fn connect(say: &mut dyn FnMut(&str)) -> Result<Bootloader, String> {
             .iter()
             .any(|a| is_bootloader(&a.name, a.services.contains(&service)))
     {
-        radio.hand_over(None)?;
+        radio.hand_over(None, say)?;
     }
     radio.bootloader(None, say)
 }
@@ -388,13 +403,13 @@ impl Air for Radio {
         }
     }
 
-    fn hand_over(&mut self, mac: Option<&str>) -> Result<(), String> {
+    fn hand_over(&mut self, mac: Option<&str>, say: &mut dyn FnMut(&str)) -> Result<(), String> {
         let advert = self.find(
             |a| is_hand_over(&a.name),
             mac,
             "repeater waiting for an update",
         )?;
-        println!("Restarting it into its bootloader.");
+        say("Restarting it into its bootloader.");
         self.connect(&advert)
             .map_err(|e| format!("Can't connect to the repeater over Bluetooth: {e}"))?;
         // The restart may cut the answer off; finding the bootloader tells.
@@ -414,14 +429,16 @@ impl Air for Radio {
         dat: &[u8],
         mac: Option<&str>,
         say: &mut dyn FnMut(&str),
+        sent: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String> {
         for attempt in 1..=TRIES {
-            let sent = self.bootloader(mac, say).and_then(|mut link| {
+            let result = self.bootloader(mac, say).and_then(|mut link| {
                 say(&format!(
                     "Sending the firmware to the bootloader ({attempt} of {TRIES})."
                 ));
                 let mut shown = 0;
                 ble_dfu::send(&mut link, bin, dat, &mut |done, all| {
+                    sent(done, all);
                     let quarter = done * 4 / all;
                     if (1..4).contains(&quarter) && quarter != shown {
                         shown = quarter;
@@ -429,7 +446,7 @@ impl Air for Radio {
                     }
                 })
             });
-            match sent {
+            match result {
                 Ok(()) => return Ok(()),
                 Err(e) => say(&format!("The transfer failed: {e}")),
             }

@@ -98,20 +98,26 @@ const ASKS: usize = 4;
 /// firmware waits for a connection until it restarts.
 pub const WAITING: &str = "The repeater may wait for its firmware: run `terp update --bluetooth` with the file near it, or install it over USB.";
 
+/// The questions of one reading: `board`, `ver`, the key, the settings and
+/// filters, and the battery.
+const QUESTIONS: usize = SETTINGS.len() + FILTERS.len() + 5;
+
 /// This computer's Bluetooth, as the update needs it.
 pub trait Air {
     /// Fails when Bluetooth doesn't work, or another board already waits for
     /// an update, which could be taken for ours.
     fn ready(&mut self) -> Result<(), String>;
     /// Asks the official firmware, after `start ota`, to restart into its bootloader.
-    fn hand_over(&mut self, mac: Option<&str>) -> Result<(), String>;
-    /// Sends the firmware to the bootloader, trying again after a failed transfer.
+    fn hand_over(&mut self, mac: Option<&str>, say: &mut dyn FnMut(&str)) -> Result<(), String>;
+    /// Sends the firmware to the bootloader, trying again after a failed
+    /// transfer. `sent` hears the bytes sent and all of them.
     fn install(
         &mut self,
         bin: &[u8],
         dat: &[u8],
         mac: Option<&str>,
         say: &mut dyn FnMut(&str),
+        sent: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String>;
     /// Waits, before logging in again.
     fn pause(&mut self, time: Duration);
@@ -123,8 +129,8 @@ pub struct Request<'a> {
     pub repeater: &'a str,
     /// The folder for the settings file.
     pub out: &'a Path,
-    /// A `-dfu-ota.zip` to install, with its file name, firmware and init packet.
-    pub firmware: Option<(&'a str, Vec<u8>, Vec<u8>)>,
+    /// A `-dfu-ota.zip` to install.
+    pub firmware: Option<Firmware>,
 }
 
 /// What a repeater answered.
@@ -139,7 +145,7 @@ pub struct Reading {
 }
 
 impl Reading {
-    fn detail(&self, key: &str) -> &str {
+    pub(crate) fn detail(&self, key: &str) -> &str {
         self.details
             .iter()
             .find(|(k, _)| *k == key)
@@ -184,6 +190,9 @@ struct Session<'a, T> {
     /// Numbers the questions. The repeater puts it in front of its answer.
     question: u8,
     say: &'a mut dyn FnMut(&str),
+    screen: &'a mut dyn Screen,
+    /// The questions asked so far, for the screen.
+    asked: usize,
 }
 
 impl<T: Transport> Session<'_, T> {
@@ -219,6 +228,7 @@ impl<T: Transport> Session<'_, T> {
     /// Sends a CLI command until the repeater answers it. Only for commands
     /// that change nothing.
     fn ask(&mut self, command: &str) -> Result<String, String> {
+        self.count()?;
         self.question = self.question.wrapping_add(1);
         for _ in 0..ASKS {
             if let Some(answer) = self.ask_once(command)? {
@@ -226,6 +236,17 @@ impl<T: Transport> Session<'_, T> {
             }
         }
         Err(format!("No answer to '{command}'."))
+    }
+
+    /// Tells the screen how far the reading is, unless it asks to stop.
+    fn count(&mut self) -> Result<(), String> {
+        self.asked += 1;
+        let progress = Progress::Question(self.asked.min(QUESTIONS), QUESTIONS);
+        if self.screen.progress(progress) {
+            Ok(())
+        } else {
+            Err("Stopped.".into())
+        }
     }
 
     /// Sends a CLI command and returns the answer to this question. One that
@@ -308,7 +329,11 @@ impl<T: Transport> Session<'_, T> {
         // Other firmware answers `filter` with text that can't be written back.
         if is_ours(&version) {
             self.filters(&mut settings)?;
+        } else {
+            // Not asked, so the screen still ends at the last question.
+            self.asked += FILTERS.len() + 1;
         }
+        self.count()?;
         let mut battery = None;
         for _ in 0..ASKS {
             battery = self.companion.battery_mv(&self.contact)?;
@@ -331,13 +356,15 @@ impl<T: Transport> Session<'_, T> {
     }
 
     /// Refuses another board or an almost empty battery, and otherwise sends
-    /// `ota start`. Returns the Bluetooth address the repeater answers with.
+    /// `ota start`, unless the screen says no. Returns the Bluetooth address
+    /// the repeater answers with, or `None` when nothing was sent.
     fn start_update(
         &mut self,
         board: &str,
+        file: &str,
         reading: &Reading,
         air: &mut dyn Air,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<Option<String>>, String> {
         if !fits(board, reading.detail("board")) {
             return Err(format!(
                 "The file is for {board}, and this repeater is a {}.",
@@ -369,6 +396,9 @@ impl<T: Transport> Session<'_, T> {
                 "Warning: the bootloader is not known to be {SAFE_BOOTLOADER}. Others may not wait again after a failed transfer, and then the board needs a USB cable."
             ));
         }
+        if !self.screen.confirm(reading, file) {
+            return Ok(None);
+        }
         air.ready()?;
         let command = if ours { "ota start" } else { "start ota" };
         self.question = self.question.wrapping_add(1);
@@ -381,7 +411,7 @@ impl<T: Transport> Session<'_, T> {
             (self.say)(&format!(
                 "No answer to '{command}'. Looking for the repeater over Bluetooth."
             ));
-            return Ok(None);
+            return Ok(Some(None));
         };
         if !reply.starts_with(if ours {
             "OTA: rebooting into the bootloader"
@@ -391,7 +421,7 @@ impl<T: Transport> Session<'_, T> {
             return Err(format!("The repeater refused '{command}': {reply}"));
         }
         (self.say)(&format!("Sent '{command}'."));
-        Ok(mac_of(&reply))
+        Ok(Some(mac_of(&reply)))
     }
 }
 
@@ -401,6 +431,7 @@ fn read<T: Transport, R>(
     wanted: &str,
     password: &mut dyn FnMut(&str) -> String,
     say: &mut dyn FnMut(&str),
+    screen: &mut dyn Screen,
     then: impl FnOnce(&mut Session<T>, &Reading) -> Result<R, String>,
 ) -> Result<(Reading, R), String> {
     let contacts = companion.contacts()?;
@@ -417,6 +448,8 @@ fn read<T: Transport, R>(
         timestamp: 0,
         question: 0,
         say,
+        screen,
+        asked: 0,
     };
     session.drain()?;
     session.login(&password(&prompt))?;
@@ -452,6 +485,7 @@ fn compare(
     after: &Reading,
     commit: Option<&str>,
     say: &mut dyn FnMut(&str),
+    screen: &mut dyn Screen,
 ) -> Result<(), String> {
     if let Some(commit) = commit.filter(|c| !after.detail("version").contains(c)) {
         return Err(format!(
@@ -464,6 +498,8 @@ fn compare(
         before.detail("version"),
         after.detail("version")
     ));
+    let version = |r: &Reading| r.detail("version").to_owned();
+    screen.progress(Progress::Updated(version(before), version(after)));
     let keys: std::collections::BTreeSet<&String> = before
         .settings
         .keys()
@@ -501,11 +537,12 @@ pub fn run<T: Transport>(
     say: &mut dyn FnMut(&str),
     air: &mut dyn Air,
     now: &Stamp,
+    screen: &mut dyn Screen,
 ) -> Result<(), String> {
-    let board = match &request.firmware {
-        None => None,
-        Some((file, bin, dat)) => Some(check_file(file, bin, dat)?),
-    };
+    if let Some((file, bin, dat)) = &request.firmware {
+        check_file(file, bin, dat)?;
+    }
+    let mut firmware = request.firmware.clone();
     // Kept for the login after the update, never saved.
     let mut asked: Option<String> = None;
     let mut ask = |prompt: &str| asked.get_or_insert_with(|| password(prompt)).clone();
@@ -514,6 +551,7 @@ pub fn run<T: Transport>(
         request.repeater,
         &mut ask,
         say,
+        screen,
         |session, reading| {
             for (key, value) in &reading.details {
                 let mut name = key.to_string();
@@ -526,26 +564,38 @@ pub fn run<T: Transport>(
                 reading.settings.len(),
                 path.display()
             ));
-            match board {
-                Some(board) => session.start_update(board, reading, air).map(Some),
+            session.screen.progress(Progress::Saved(path));
+            if firmware.is_none() {
+                firmware = session
+                    .screen
+                    .firmware(reading.detail("board"), session.say)?;
+            }
+            match &firmware {
+                Some((file, bin, dat)) => {
+                    let board = check_file(file, bin, dat)?;
+                    session.start_update(board, file, reading, air)
+                }
                 None => Ok(None),
             }
         },
     )?;
-    let (Some(mac), Some((file, bin, dat))) = (mac, &request.firmware) else {
+    let (Some(mac), Some((file, bin, dat))) = (mac, &firmware) else {
         return Ok(());
     };
     if !is_ours(before.detail("version")) {
-        air.hand_over(mac.as_deref())?;
+        air.hand_over(mac.as_deref(), say)?;
     }
-    air.install(bin, dat, mac.as_deref(), say)?;
+    air.install(bin, dat, mac.as_deref(), say, &mut |done, all| {
+        screen.progress(Progress::Sent(done, all));
+    })?;
     say("Installed. Waiting for the repeater to restart.");
+    screen.progress(Progress::Restarting);
     let key = before.detail("public key").to_owned();
     let mut last = String::new();
     for attempt in 0..LOGINS {
         air.pause(Duration::from_secs(if attempt == 0 { 15 } else { 10 }));
-        match read(companion, &key, &mut ask, say, |_, _| Ok(())) {
-            Ok((after, ())) => return compare(&before, &after, commit_of(file), say),
+        match read(companion, &key, &mut ask, say, screen, |_, _| Ok(())) {
+            Ok((after, ())) => return compare(&before, &after, commit_of(file), say, screen),
             Err(e) if e.starts_with("Lost the connection") => return Err(e),
             Err(e) => last = e,
         }
@@ -568,9 +618,11 @@ pub fn run<T: Transport>(
 pub mod command;
 mod file;
 mod names;
+mod screen;
 
 pub use file::{Stamp, save};
 use names::check_file;
 pub use names::{NRF_BOARDS, board_of, commit_of, fits, is_ours, mac_of};
+pub use screen::{Firmware, Progress, Screen};
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

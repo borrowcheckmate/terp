@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Request, Stamp, run};
+use super::{Firmware, Request, Stamp, run};
 use crate::bluetooth::Radio;
 use crate::companion::{Companion, Stream, Transport};
 
@@ -14,6 +14,18 @@ use crate::companion::{Companion, Stream, Transport};
 pub const USAGE: &str =
     "Usage: terp nearby <repeater> [--ble [name] | --serial <port> | --tcp <host:port>]
                    [--out <folder>] [--firmware <file>-dfu-ota.zip]";
+
+/// Reads a `-dfu-ota.zip` for [`Request::firmware`].
+pub fn load(file: &str) -> Result<Firmware, String> {
+    let zip = std::fs::read(file).map_err(|e| format!("Can't read {file}: {e}"))?;
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(file);
+    let package = crate::package::read(&zip)
+        .map_err(|e| format!("{name} is damaged or not a DFU package: {e}"))?;
+    Ok((name.to_owned(), package.bin, package.dat))
+}
 
 /// Runs `terp nearby` with the arguments after `nearby`.
 pub fn main(args: &[String]) -> Result<(), String> {
@@ -38,19 +50,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
         }
     }
     let repeater = repeater.ok_or(USAGE)?;
-    let firmware = match &firmware {
-        Some(file) => {
-            let zip = std::fs::read(file).map_err(|e| format!("Can't read {file}: {e}"))?;
-            let name = Path::new(file)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(file);
-            let package = crate::package::read(&zip)
-                .map_err(|e| format!("{name} is damaged or not a DFU package: {e}"))?;
-            Some((name, package.bin, package.dat))
-        }
-        None => None,
-    };
+    let firmware = firmware.as_deref().map(load).transpose()?;
     let request = Request {
         repeater: &repeater,
         out: Path::new(&out),
@@ -90,6 +90,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
             &mut say,
             &mut air,
             &Stamp::now(),
+            &mut (),
         ),
         Err(e) if request.firmware.is_some() => Err(format!("Bluetooth isn't available: {e}")),
         // Reading needs no Bluetooth here; only the update does.
@@ -100,6 +101,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
             &mut say,
             &mut NoAir,
             &Stamp::now(),
+            &mut (),
         ),
     }
 }
@@ -146,7 +148,7 @@ impl super::Air for NoAir {
     fn ready(&mut self) -> Result<(), String> {
         Err("Bluetooth isn't available.".into())
     }
-    fn hand_over(&mut self, _: Option<&str>) -> Result<(), String> {
+    fn hand_over(&mut self, _: Option<&str>, _: &mut dyn FnMut(&str)) -> Result<(), String> {
         self.ready()
     }
     fn install(
@@ -155,6 +157,7 @@ impl super::Air for NoAir {
         _: &[u8],
         _: Option<&str>,
         _: &mut dyn FnMut(&str),
+        _: &mut dyn FnMut(usize, usize),
     ) -> Result<(), String> {
         self.ready()
     }
