@@ -82,13 +82,19 @@ pub fn touch(port: &str) {
     drop(serial);
 }
 
-/// Waits for exactly one USB port, after the old one went away.
-pub fn wait_for_port(ports: impl Fn() -> Vec<String>, within: Duration) -> Result<String, String> {
+/// Waits for exactly one USB port besides `others`, after the old one went away.
+pub fn wait_for_port(
+    others: &[String],
+    ports: impl Fn() -> Vec<String>,
+    within: Duration,
+) -> Result<String, String> {
     // A restart takes the port away first; on macOS the new one may have its name.
     sleep(Duration::from_millis(1500));
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
-        if let [one] = ports().as_slice() {
+        let mut found = ports();
+        found.retain(|port| !others.contains(port));
+        if let [one] = found.as_slice() {
             // Give the new port a moment before it is opened.
             sleep(Duration::from_millis(500));
             return Ok(one.clone());
@@ -145,6 +151,17 @@ mod tests {
             public_key: key.into(),
             settings: settings.iter().map(|s| (*s).to_owned()).collect(),
         }
+    }
+
+    #[test]
+    fn another_usb_device_is_not_taken_for_the_board() {
+        let wait = |others: &[&str], ports: &[&str]| {
+            let owned = |list: &[&str]| list.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+            wait_for_port(&owned(others), || owned(ports), Duration::from_millis(300))
+        };
+        assert_eq!(wait(&["radio"], &["board", "radio"]).unwrap(), "board");
+        assert!(wait(&["radio"], &["radio"]).is_err());
+        assert!(wait(&[], &["board", "radio"]).is_err());
     }
 
     #[test]
