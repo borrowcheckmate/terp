@@ -20,7 +20,7 @@ Run `clock sync` from the app, or `time <seconds since 1970>` over USB. With Wi-
 
 ## It doesn't start after an update
 
-- nRF boards: press reset twice, quickly, and copy the `.uf2` file again.
+- nRF boards: press reset twice, quickly, and copy the `.uf2` file again. Out of reach, new firmware that keeps crashing [waits for a file over Bluetooth](install.md#nrf-boards).
 - Heltec boards: install the `-merged.bin` file over USB. The settings stay.
 
 ## Something else

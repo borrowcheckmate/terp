@@ -50,6 +50,8 @@ espflash erase-flash
 
 To update over Bluetooth, run `ota start` and send the `.zip` file with [`terp update --bluetooth`](commands.md#from-the-command-line) or the nRF Device Firmware Update app. This needs the [OTAFIX bootloader](https://github.com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX). The repeater stops working until the update is done, so have a way to reach the board in case it fails.
 
+On nRF boards, new firmware that keeps failing goes to that Bluetooth update mode by itself: after three crashes in a row, or after one hang that the watchdog ends. There it repeats nothing, and waits without a time limit for firmware sent from nearby. Once it has run for five minutes, or restarted because you asked, it never does this again and only restarts. This was tested on a RAK4631 with the OTAFIX bootloader, with firmware that crashes and firmware that hangs on purpose. The other boards have not run it.
+
 Updating to a newer version of Terp keeps the settings. An older version, or [MCRS](https://github.com/neilalexander/mcrs) where Terp started, can't read them.
 
 ## A repeater out of reach
