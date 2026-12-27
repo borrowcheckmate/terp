@@ -254,6 +254,19 @@ fn updates_a_terp_repeater_and_checks_it() {
             .contains("Same public key and settings as before.")
     );
     assert_eq!(run.prompts.len(), 1, "the password is asked once");
+    // An older one, which doesn't tell its bootloader.
+    assert!(run.output().contains("Warning: the bootloader"));
+}
+
+#[test]
+fn a_terp_repeater_that_tells_its_bootloader_gets_no_warning() {
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.1.0+1b6d5c0c");
+    run.mesh.borrow_mut()[0]
+        .settings
+        .insert("bootloader.ver".into(), "0.9.2-OTAFIX2.2".into());
+    run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
+        .unwrap();
+    assert!(!run.output().contains("Warning: the bootloader"));
 }
 
 /// As Terp did over the mesh until December 2026.

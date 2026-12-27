@@ -1507,6 +1507,10 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .await
         }
         "guest.password" => denied_text(),
+        "bootloader.ver" => match bootloader_version(context.platform.bootloader()) {
+            Some(version) => format!("> {version}"),
+            None => String::from("> unknown"),
+        },
         "flood.max.unscoped" => {
             context
                 .with_config(|config| format!("> {}", config.flood_max_unscoped_hops()))
@@ -2835,6 +2839,21 @@ fn plaintext_timestamp(plaintext: &[u8]) -> Option<u32> {
     Some(u32::from_le_bytes(timestamp.try_into().ok()?))
 }
 
+/// The version in the text that a UF2 bootloader has about itself.
+fn bootloader_version(flash: &[u8]) -> Option<&str> {
+    const MARKER: &[u8] = b"UF2 Bootloader ";
+    const MAX: usize = 32;
+    let at = flash.windows(MARKER.len()).position(|w| w == MARKER)? + MARKER.len();
+    let text = &flash[at..flash.len().min(at + MAX)];
+    let end = text
+        .iter()
+        .position(|b| !b.is_ascii_graphic())
+        .unwrap_or(text.len());
+    core::str::from_utf8(&text[..end])
+        .ok()
+        .filter(|version| !version.is_empty())
+}
+
 fn cli_privilege_for_remote(privilege: Option<super::remote::RemotePrivilege>) -> CliPrivilege {
     match privilege {
         Some(super::remote::RemotePrivilege::Admin) => CliPrivilege::PasswordedRemote,
@@ -3560,6 +3579,22 @@ mod tests {
             .unwrap();
         assert!(reply.text.starts_with("Error"), "{}", reply.text);
         assert!(reply.text.contains("lost at reboot"), "{}", reply.text);
+    }
+
+    #[test]
+    fn the_bootloader_version_is_read_from_its_flash() {
+        let version = super::bootloader_version;
+        let flash = b"\xff\0UF2 Bootloader 0.9.2-OTAFIX2.2 lib/nrfx\r\nModel: X";
+        assert_eq!(version(flash), Some("0.9.2-OTAFIX2.2"));
+        assert_eq!(version(b"UF2 Bootloader 0.6.1\r\nModel"), Some("0.6.1"));
+        // Cut off, without a version, another one, and none.
+        assert_eq!(version(b"UF2 Bootloader 0.9"), Some("0.9"));
+        assert_eq!(version(b"UF2 Bootloader "), None);
+        assert_eq!(version(b"UF2 Bootloader \xff\xff"), None);
+        assert_eq!(version(&[0xff; 64]), None);
+        assert_eq!(version(b""), None);
+        let long = [b"UF2 Bootloader ".as_slice(), &[b'9'; 90]].concat();
+        assert_eq!(version(&long).unwrap().len(), 32);
     }
 
     #[test]

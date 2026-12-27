@@ -128,6 +128,14 @@ impl Platform for NrfPlatform {
         true
     }
 
+    fn bootloader(&self) -> &'static [u8] {
+        // Where the official firmware looks, within BOOTLOADER in memory.x.
+        const START: usize = 0xFB000;
+        const END: usize = 0xFE000;
+        // SAFETY: the chip has this flash, and nothing here writes to it.
+        unsafe { core::slice::from_raw_parts(START as *const u8, END - START) }
+    }
+
     fn stop_ota(&self) {
         POWER.gpregret().write(|w| w.set_gpregret(0));
     }

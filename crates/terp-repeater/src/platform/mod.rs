@@ -111,6 +111,12 @@ pub trait Platform {
         false
     }
 
+    /// The flash in which a UF2 bootloader has the text about itself. The
+    /// default is for boards without one.
+    fn bootloader(&self) -> &'static [u8] {
+        &[]
+    }
+
     /// Whether the board supports Wi-Fi, independently of connection state.
     fn supports_wifi(&self) -> bool {
         false
