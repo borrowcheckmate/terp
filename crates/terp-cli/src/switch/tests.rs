@@ -110,6 +110,8 @@ fn only_real_differences_are_named() {
 fn values_as_a_real_rak4631_gave_them_are_the_same() {
     assert!(same("lat", "52.0999984", "52.100000"));
     assert!(!same("lat", "52.0999984", "52.100100"));
+    assert!(same("lat", "0.0", "<null>"));
+    assert!(!same("lon", "5.1", "<null>"));
     assert!(same("radio.rxgain", "on", "true"));
     assert!(!same("radio.rxgain", "off", "true"));
     assert!(same("flood.max.unscoped", "64", "63"));
