@@ -54,14 +54,21 @@ fn watchdog_config() -> Config {
     config
 }
 
-/// Waits for the reset of another firmware's watchdog, such as Meshtastic's,
-/// when one still runs: it can't be fed on this firmware's schedule.
+/// Waits for the reset of another firmware's watchdog, such as Dutch MeshCore's
+/// or Meshtastic's, when one still runs: it can't be fed on this firmware's
+/// schedule. That reset must not look like a hang, so a soft reset comes first:
+/// RESETREAS keeps it, and it leaves the watchdog running.
 pub(crate) fn wait_out_other_watchdog() {
     // SAFETY: nothing else uses the watchdog this early.
     let wdt = unsafe { WDT::steal() };
     if Config::try_new(&wdt).is_some() && Watchdog::try_new::<_, 1>(wdt, watchdog_config()).is_err()
     {
         defmt::error!("Another watchdog is running, waiting for its reset");
+        // Not set after an update from Dutch MeshCore, which jumps to the
+        // bootloader, as the bootloader does to this firmware.
+        if !POWER.resetreas().read().sreq() {
+            cortex_m::peripheral::SCB::sys_reset();
+        }
         // Busy, as it may pause while the core sleeps.
         loop {
             core::hint::spin_loop();

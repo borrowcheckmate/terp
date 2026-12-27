@@ -15,7 +15,7 @@ unsafe extern "C" {
 
 /// Counts this start. Call it first in `main`, before anything that can fail.
 pub fn check_start() {
-    // Before RESETREAS is cleared: the soft reset that led here then stays set
+    // Before RESETREAS is cleared: the soft reset before the wait then stays set
     // beside that watchdog's reset, which so doesn't count as a hang.
     crate::sleep::wait_out_other_watchdog();
     let reason = POWER.resetreas().read();
