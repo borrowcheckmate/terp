@@ -42,7 +42,7 @@ terp nearby "Tower" --status   # only how it is doing; --details for more
 terp                       # status and updates over the air, one screen at a time
 ```
 
-`update` restarts the board into its update mode, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again finishes the job.
+`update` restarts the board into its update mode, sends the firmware, and checks afterwards that the public key and all settings are as before. If the transfer breaks off, the board waits in update mode, and running it again with the name of the file finishes the job, without the comparison.
 
 `switch` is for a repeater with the official firmware: see [With the desktop app](switch.md#with-the-desktop-app). `update` refuses that one, as it makes no backup.
 

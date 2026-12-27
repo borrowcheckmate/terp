@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serialport::SerialPortType;
 
 use crate::commands::Outcome;
-use crate::install::{Usb, open, ports, say, show};
+use crate::install::{Usb, open, others, ports, say, show};
 use crate::setup::{Answers, Board};
 use crate::{esp, firmware, nearby, package, settings_block, update};
 
@@ -31,8 +31,8 @@ fn boards_behind(vid: u16, pid: u16) -> (&'static [&'static str], bool) {
     }
 }
 
-/// Whether `port` is in update mode already, or that it is of another board.
-fn check_port(port: &str, board: &Board) -> Result<bool, String> {
+/// The boards that may be on `port`, and whether it is in update mode.
+fn on_port(port: &str) -> (&'static [&'static str], bool) {
     let found = serialport::available_ports().unwrap_or_default();
     let ids = found
         .into_iter()
@@ -41,7 +41,18 @@ fn check_port(port: &str, board: &Board) -> Result<bool, String> {
             SerialPortType::UsbPort(usb) => Some((usb.vid, usb.pid)),
             _ => None,
         });
-    let (boards, waiting) = ids.map_or((&[][..], false), |(vid, pid)| boards_behind(vid, pid));
+    ids.map_or((&[][..], false), |(vid, pid)| boards_behind(vid, pid))
+}
+
+/// The boards that may be on `port`, when that is in update mode.
+pub(crate) fn waiting(port: &str) -> Option<&'static [&'static str]> {
+    let (boards, waiting) = on_port(port);
+    waiting.then_some(boards)
+}
+
+/// Whether `port` is in update mode already, or that it is of another board.
+fn check_port(port: &str, board: &Board) -> Result<bool, String> {
+    let (boards, waiting) = on_port(port);
     if !boards.is_empty() && !boards.contains(&board.id) {
         return Err(format!(
             "The board on {port} is a {}, not a {}. Nothing was written.",
@@ -132,8 +143,9 @@ pub(crate) fn put(
             port.to_owned()
         } else {
             say!(out, "Restarting into update mode.");
+            let others = others(Some(port));
             update::touch(port);
-            update::wait_for_port(ports, Duration::from_secs(15))?
+            update::wait_for_port(&others, ports, Duration::from_secs(15))?
         };
         show!(out, "Sending {} bytes: ", package.bin.len());
         update::send(&boot, &package, &mut out).map_err(|e| {
