@@ -1585,6 +1585,11 @@ async fn handle_get_command<P: Platform, S: Storage>(
                 .with_config(|config| format!("> {}", config.room().get(key).unwrap_or_default()))
                 .await
         }
+        "room.key" => {
+            let mut output = String::from("> ");
+            append_hex(&mut output, context.room.borrow().identity().public_key());
+            output
+        }
         "room.status" => context.room.borrow().status(),
         "bat.gate" => {
             context

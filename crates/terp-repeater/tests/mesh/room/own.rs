@@ -166,6 +166,9 @@ fn the_owner_can_post_as_the_room() {
     assert_eq!(scene.members[0].texts(), ["Vanavond onderhoud"]);
     assert_eq!(scene.members[0].got[0].author, scene.key[..4]);
     assert_eq!(scene.key, advertised_key(&scene.mesh, AdvertNodeType::Room));
+    // To add the room without its advert.
+    let key: String = scene.key.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert!(scene.mesh.ask(0, "get room.key").contains(&key));
 }
 
 #[test]

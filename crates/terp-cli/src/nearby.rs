@@ -71,7 +71,7 @@ pub const SETTINGS: [&str; 57] = [
 ];
 /// `get` keys deliberately not copied: secrets, what `radio` already holds,
 /// and read-only status. A test checks cli.rs against both lists.
-pub const NOT_COPIED: [&str; 13] = [
+pub const NOT_COPIED: [&str; 14] = [
     "public.key",
     "prv.key",
     "password",
@@ -83,6 +83,7 @@ pub const NOT_COPIED: [&str; 13] = [
     "bootloader.ver",
     "bat.gate.status",
     "dc.gate.status",
+    "room.key",
     "room.password",
     "room.status",
 ];
