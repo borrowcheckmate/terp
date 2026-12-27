@@ -204,7 +204,7 @@ fn quote(text: &str) -> String {
 }
 
 /// Whether two answers mean the same: 869.618 and 869.618000 do.
-fn same(key: &str, a: &str, b: &str) -> bool {
+pub(crate) fn same(key: &str, a: &str, b: &str) -> bool {
     if key.ends_with(".key") {
         return a.eq_ignore_ascii_case(b);
     }
@@ -218,6 +218,8 @@ fn same(key: &str, a: &str, b: &str) -> bool {
         ("radio.rxgain", "true" | "1") => "on".to_owned(),
         ("radio.rxgain", "false" | "0") => "off".to_owned(),
         ("flood.max.unscoped" | "flood.max.advert", "64") => "63".to_owned(),
+        // `10.0% (auto)` there.
+        ("dutycycle", _) => text.split('%').next().unwrap_or(text).to_owned(),
         _ => text.to_owned(),
     };
     let (a, b) = (&word(a), &word(b));

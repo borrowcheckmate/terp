@@ -91,6 +91,8 @@ const MIN_BATTERY_MV: u16 = 3600;
 /// The bootloader that keeps waiting after a failed transfer from `ota start`.
 const SAFE_BOOTLOADER: &str = "OTAFIX";
 const LOGINS: usize = 6;
+/// How often one question goes out at most, as the mesh loses some.
+const ASKS: usize = 4;
 
 /// After `ota start`: Terp has restarted into the bootloader, the official
 /// firmware waits for a connection until it restarts.
@@ -179,6 +181,8 @@ struct Session<'a, T> {
     companion: &'a mut Companion<T>,
     contact: Contact,
     timestamp: u32,
+    /// Numbers the questions. The repeater puts it in front of its answer.
+    question: u8,
     say: &'a mut dyn FnMut(&str),
 }
 
@@ -212,25 +216,43 @@ impl<T: Transport> Session<'_, T> {
         Ok(())
     }
 
-    /// Sends a CLI command and returns the repeater's answer.
+    /// Sends a CLI command until the repeater answers it. Only for commands
+    /// that change nothing.
     fn ask(&mut self, command: &str) -> Result<String, String> {
+        self.question = self.question.wrapping_add(1);
+        for _ in 0..ASKS {
+            if let Some(answer) = self.ask_once(command)? {
+                return Ok(answer);
+            }
+        }
+        Err(format!("No answer to '{command}'."))
+    }
+
+    /// Sends a CLI command and returns the answer to this question. One that
+    /// comes late, to an earlier question, isn't taken for it.
+    fn ask_once(&mut self, command: &str) -> Result<Option<String>, String> {
         self.timestamp += 1;
-        let wait = self
-            .companion
-            .command(&self.contact, self.timestamp, command)?;
+        let number = format!("{:02x}|", self.question);
+        let wait =
+            self.companion
+                .command(&self.contact, self.timestamp, &format!("{number}{command}"))?;
         let deadline = std::time::Instant::now() + wait;
         let prefix: [u8; 6] = self.contact.key[..6].try_into().unwrap();
         loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
-                return Err(format!("No answer to '{command}'."));
+                return Ok(None);
             }
             match self.companion.next_message()? {
                 // In slices, in case the push came before this listens.
                 None => self
                     .companion
                     .wait_for_message(left.min(Duration::from_secs(1)))?,
-                Some(text) if text.from == prefix => return Ok(text.text.trim().to_owned()),
+                Some(text) if text.from == prefix => {
+                    if let Some(answer) = text.text.strip_prefix(&number) {
+                        return Ok(Some(answer.trim().to_owned()));
+                    }
+                }
                 Some(text) => self.note(&text.text),
             }
         }
@@ -241,6 +263,23 @@ impl<T: Transport> Session<'_, T> {
             .ask(command)?
             .strip_prefix("> ")
             .map(|v| v.trim().to_owned()))
+    }
+
+    fn filters(&mut self, settings: &mut BTreeMap<String, String>) -> Result<(), String> {
+        for name in FILTERS {
+            if let Some(value) = self.value(&format!("filter {name}"))? {
+                settings.insert(format!("filter {name}"), value);
+            }
+        }
+        if let Some(watched) = self.value("filter watch")? {
+            // Public is always watched; the rest is shown as a comma list.
+            let list: Vec<&str> = watched
+                .split(',')
+                .filter(|c| !c.is_empty() && *c != "Public")
+                .collect();
+            settings.insert("filter watch".into(), list.join(","));
+        }
+        Ok(())
     }
 
     fn read(&mut self) -> Result<Reading, String> {
@@ -266,23 +305,18 @@ impl<T: Transport> Session<'_, T> {
                 settings.insert(key.to_owned(), value);
             }
         }
-        for name in FILTERS {
-            if let Some(value) = self.value(&format!("filter {name}"))? {
-                settings.insert(format!("filter {name}"), value);
+        // Other firmware answers `filter` with text that can't be written back.
+        if is_ours(&version) {
+            self.filters(&mut settings)?;
+        }
+        let mut battery = None;
+        for _ in 0..ASKS {
+            battery = self.companion.battery_mv(&self.contact)?;
+            if battery.is_some() {
+                break;
             }
         }
-        if let Some(watched) = self.value("filter watch")? {
-            // Public is always watched; the rest is shown as a comma list.
-            let list: Vec<&str> = watched
-                .split(',')
-                .filter(|c| !c.is_empty() && *c != "Public")
-                .collect();
-            settings.insert("filter watch".into(), list.join(","));
-        }
-        let battery = self
-            .companion
-            .battery_mv(&self.contact)?
-            .ok_or("No answer to the status request.")?;
+        let battery = battery.ok_or("No answer to the status request.")?;
         let details = vec![
             ("board", board),
             ("version", version),
@@ -337,7 +371,18 @@ impl<T: Transport> Session<'_, T> {
         }
         air.ready()?;
         let command = if ours { "ota start" } else { "start ota" };
-        let reply = self.ask(command).map_err(|e| format!("{e} {WAITING}"))?;
+        self.question = self.question.wrapping_add(1);
+        let reply = self
+            .ask_once(command)
+            .map_err(|e| format!("{e} {WAITING}"))?;
+        // Not asked again, as it may have worked. No other board waited, so one
+        // that does now is ours.
+        let Some(reply) = reply else {
+            (self.say)(&format!(
+                "No answer to '{command}'. Looking for the repeater over Bluetooth."
+            ));
+            return Ok(None);
+        };
         if !reply.starts_with(if ours {
             "OTA: rebooting into the bootloader"
         } else {
@@ -370,6 +415,7 @@ fn read<T: Transport, R>(
         companion,
         contact,
         timestamp: 0,
+        question: 0,
         say,
     };
     session.drain()?;
@@ -382,6 +428,22 @@ fn read<T: Transport, R>(
     // Best effort: a lost companion can't log out either.
     let _ = companion.logout(&contact);
     result
+}
+
+/// Whether `key` changed. After another firmware only what both have counts,
+/// by its meaning, as each writes values its own way.
+fn differs(before: &Reading, after: &Reading, key: &str) -> bool {
+    let (old, new) = (before.settings.get(key), after.settings.get(key));
+    if is_ours(before.detail("version")) {
+        return old != new;
+    }
+    // Both firmwares have their own thresholds, which do nothing while it is off.
+    let gate_off = |r: &Reading| r.settings.get("dc.gate").is_some_and(|v| v == "off");
+    if key.starts_with("dc.gate.") && gate_off(before) && gate_off(after) {
+        return false;
+    }
+    old.zip(new)
+        .is_some_and(|(old, new)| !crate::switch::same(key, old, new))
 }
 
 /// Stops unless the repeater runs the new firmware with the same settings.
@@ -407,10 +469,7 @@ fn compare(
         .keys()
         .chain(after.settings.keys())
         .collect();
-    let changed: Vec<&&String> = keys
-        .iter()
-        .filter(|k| before.settings.get(**k) != after.settings.get(**k))
-        .collect();
+    let changed: Vec<&&String> = keys.iter().filter(|k| differs(before, after, k)).collect();
     for key in &changed {
         let show = |r: &Reading| {
             r.settings
@@ -426,7 +485,11 @@ fn compare(
             changed.len()
         ));
     }
-    say("Same public key and settings as before.");
+    say(if is_ours(before.detail("version")) {
+        "Same public key and settings as before."
+    } else {
+        "Same public key, and the same settings where both firmwares have them."
+    });
     Ok(())
 }
 

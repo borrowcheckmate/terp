@@ -32,6 +32,11 @@ pub(super) struct Repeater {
     pub(super) admin: bool,
     pub(super) last_timestamp: u32,
     pub(super) commands: Vec<String>,
+    /// Every how many commands an answer comes only after the next command.
+    pub(super) late_every: Option<usize>,
+    /// Its answer to `ota start` or `start ota` gets lost.
+    pub(super) loses_ota: bool,
+    late: Vec<Vec<u8>>,
 }
 
 fn key(hex: &str) -> [u8; 32] {
@@ -57,6 +62,9 @@ pub(super) fn repeater(name: &str, hex: &str) -> Repeater {
         admin: false,
         last_timestamp: 0,
         commands: Vec::new(),
+        late_every: None,
+        loses_ota: false,
+        late: Vec::new(),
     }
 }
 
@@ -167,6 +175,10 @@ impl Sim {
             2 => {
                 let timestamp = u32::from_le_bytes(data[3..7].try_into().unwrap());
                 let text = String::from_utf8_lossy(&data[13..]).into_owned();
+                let (number, text) = match text.as_bytes().get(2) {
+                    Some(b'|') => (text[..3].to_owned(), text[3..].to_owned()),
+                    _ => (String::new(), text),
+                };
                 let mut pushes = vec![];
                 if let Some(r) = find(&mesh, &data[7..13]).map(|i| &mut mesh[i])
                     && r.answers
@@ -174,18 +186,23 @@ impl Sim {
                     r.commands.push(text.clone());
                     if r.admin && timestamp > r.last_timestamp {
                         r.last_timestamp = timestamp;
-                        let answer = r.cli(&text).into_bytes();
-                        self.inbox.push_back(
-                            [
-                                vec![16, 0, 0, 0],
-                                r.key[..6].to_vec(),
-                                vec![0, 1],
-                                timestamp.to_le_bytes().to_vec(),
-                                answer,
-                            ]
-                            .concat(),
-                        );
-                        pushes.push(vec![0x83]);
+                        let answer = (number + &r.cli(&text)).into_bytes();
+                        let answer = [
+                            vec![16, 0, 0, 0],
+                            r.key[..6].to_vec(),
+                            vec![0, 1],
+                            timestamp.to_le_bytes().to_vec(),
+                            answer,
+                        ]
+                        .concat();
+                        let ota = text == "ota start" || text == "start ota";
+                        if r.late_every.is_some_and(|n| r.commands.len() % n == 0) {
+                            r.late.push(answer);
+                        } else if !(ota && r.loses_ota) {
+                            self.inbox.extend(r.late.drain(..));
+                            self.inbox.push_back(answer);
+                            pushes.push(vec![0x83]);
+                        }
                     }
                 }
                 (vec![self.sent([0; 4])], pushes)

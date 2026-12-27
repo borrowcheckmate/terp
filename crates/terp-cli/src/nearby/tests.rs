@@ -174,6 +174,19 @@ fn a_repeater_that_does_not_answer() {
 }
 
 #[test]
+fn asks_again_and_takes_no_late_answer_for_another() {
+    let mut run = Run::new(vec![repeater("Tower", KEY_A)]);
+    read_only(&mut run, "Tower", "secret").unwrap();
+    let mut late = repeater("Tower", KEY_A);
+    late.late_every = Some(30);
+    let mut slow = Run::new(vec![late]);
+    read_only(&mut slow, "Tower", "secret").unwrap();
+    let asked = |run: &Run| run.mesh.borrow()[0].commands.len();
+    assert!(asked(&slow) >= asked(&run) + 2, "some were asked again");
+    assert_eq!(slow.files(), run.files());
+}
+
+#[test]
 fn a_lost_connection_saves_nothing_halfway() {
     let mut run = Run::new(vec![repeater("Tower", KEY_A)]);
     let error = run
@@ -288,6 +301,68 @@ fn updates_an_official_repeater_through_its_hand_over() {
             .contains(&"start ota".to_owned())
     );
     assert!(!run.output().contains("Warning: the bootloader"));
+}
+
+/// The answers of a RAK4631 before and after its update from Dutch MeshCore.
+fn from_dutch_meshcore(tx: &'static str) -> (Result<(), String>, Run) {
+    let (mut run, mut air) = updating(
+        "OK - mac: AA:BB:CC:DD:EE:01",
+        "v1.19.0.1-dutchmeshcore.nl-0ecf6d4",
+    );
+    for (key, value) in [
+        ("radio", "869.6179809,62.5,7,5"),
+        ("radio.rxgain", "on"),
+        ("flood.max.unscoped", "64"),
+        ("dutycycle", "10.0% (auto)"),
+        ("rxdelay", "0.0"),
+        ("dc.gate", "off"),
+        ("dc.gate.thresh", "5"),
+        ("filter age", "Filter: message age limit off"),
+    ] {
+        run.mesh.borrow_mut()[0]
+            .settings
+            .insert(key.into(), value.into());
+    }
+    air.changes = vec![
+        ("radio", "869.618,62.500,7,5"),
+        ("radio.rxgain", "true"),
+        ("flood.max.unscoped", "63"),
+        ("dutycycle", "10"),
+        ("dc.gate.thresh", "8"),
+        ("filter age", "off"),
+        ("tier", "0"),
+        ("tx", tx),
+    ];
+    (
+        run.tool("Tower", "secret", Some(FILE), &mut air, |_| {}),
+        run,
+    )
+}
+
+#[test]
+fn another_firmware_writes_the_same_settings_its_own_way() {
+    let (result, run) = from_dutch_meshcore("22");
+    result.unwrap();
+    assert!(run.output().contains("the same settings where both"));
+    assert!(!run.files()[0].contains("Filter:"));
+    let (result, run) = from_dutch_meshcore("14");
+    assert!(result.unwrap_err().starts_with("1 settings differ"));
+    assert!(run.output().contains("tx: 22 -> 14"));
+}
+
+#[test]
+fn updates_a_repeater_whose_answer_to_ota_start_is_lost() {
+    let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
+    run.mesh.borrow_mut()[0].loses_ota = true;
+    run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
+        .unwrap();
+    assert!(run.output().contains("No answer to 'ota start'"));
+    let sent = run.mesh.borrow()[0]
+        .commands
+        .iter()
+        .filter(|c| *c == "ota start")
+        .count();
+    assert_eq!(sent, 1);
 }
 
 #[test]
