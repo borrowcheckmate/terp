@@ -1346,9 +1346,10 @@ async fn handle_command<P: Platform, S: Storage>(
         "stats-filter" => {
             let refused = context.channel_refused.get();
             format!(
-                "{{\"malformed\":{},\"age\":{},\"rate\":{},\"gate\":{}}}",
+                "{{\"malformed\":{},\"age\":{},\"blocked\":{},\"rate\":{},\"gate\":{}}}",
                 refused.malformed,
                 refused.old,
+                refused.blocked,
                 refused.rate,
                 context.busy.borrow().gated
             )
@@ -2461,11 +2462,13 @@ async fn handle_unset_command<P: Platform, S: Storage>(
 }
 
 /// `filter malformed`, `filter age`, `filter watch` and `filter rate`, named as
-/// in the Dutch MeshCore firmware. Only privileged users get here.
+/// in the Dutch MeshCore firmware, and our `filter block`. Only privileged users
+/// get here.
 async fn handle_filter_command<P: Platform, S: Storage>(
     arguments: &str,
     context: &AppContext<P, S>,
 ) -> String {
+    use super::channel_filter::ChannelError;
     use super::config::{filter_age_text, on_off, parse_filter_age, parse_on_off};
     let mut filter = context
         .with_config(|config| config.channel_filter().clone())
@@ -2489,6 +2492,10 @@ async fn handle_filter_command<P: Platform, S: Storage>(
             let list = filter.watch_list();
             return format!("> Public{}{list}", if list.is_empty() { "" } else { "," });
         }
+        ["block"] | ["block", "list"] => {
+            let list = filter.block_list();
+            return format!("> {}", if list.is_empty() { "none" } else { &list });
+        }
         ["malformed", value] => match parse_on_off(value) {
             Some(on) => filter.malformed = on,
             None => return String::from("Error, expected on or off"),
@@ -2499,19 +2506,25 @@ async fn handle_filter_command<P: Platform, S: Storage>(
         },
         ["watch", "add", name] => match filter.watch(name) {
             Ok(()) => {}
-            Err(super::channel_filter::WatchError::Full) => {
-                return String::from("Error, at most 4 channels");
-            }
-            Err(super::channel_filter::WatchError::Name) => {
-                return String::from("Error, expected #name");
-            }
+            Err(ChannelError::Full) => return String::from("Error, at most 4 channels"),
+            Err(ChannelError::Name) => return String::from("Error, expected #name"),
         },
         ["watch", "remove", name] => {
             if !filter.unwatch(name) {
                 return String::from("Error, not watched");
             }
         }
-        _ => return String::from("Error, use filter malformed|age|watch|rate"),
+        ["block", "add", name] => match filter.block(name) {
+            Ok(()) => {}
+            Err(ChannelError::Full) => return String::from("Error, at most 4 hashtag channels"),
+            Err(ChannelError::Name) => return String::from("Error, expected Public or #name"),
+        },
+        ["block", "remove", name] => {
+            if !filter.unblock(name) {
+                return String::from("Error, not blocked");
+            }
+        }
+        _ => return String::from("Error, use filter malformed|age|watch|block|rate"),
     }
     match context
         .update_config(|config| {

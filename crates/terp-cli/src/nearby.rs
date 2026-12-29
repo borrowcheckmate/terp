@@ -88,7 +88,7 @@ pub const NOT_COPIED: [&str; 14] = [
     "room.status",
 ];
 /// Read with `filter …`, written back as `filter …` lines.
-const FILTERS: [&str; 3] = ["malformed", "age", "rate"];
+const FILTERS: [&str; 4] = ["malformed", "age", "rate", "block"];
 /// Below this the board could die halfway, and a half update needs a visit.
 const MIN_BATTERY_MV: u16 = 3600;
 /// The bootloader that keeps waiting after a failed transfer from `ota start`.
@@ -539,7 +539,8 @@ fn read<T: Transport, R>(
 fn differs(before: &Reading, after: &Reading, key: &str) -> bool {
     let (old, new) = (before.settings.get(key), after.settings.get(key));
     if is_ours(before.detail("version")) {
-        return old != new;
+        // One that only the newer firmware has is no change.
+        return old.is_some() && old != new;
     }
     // Both firmwares have their own thresholds, which do nothing while it is off.
     let gate_off = |r: &Reading| r.settings.get("dc.gate").is_some_and(|v| v == "off");
@@ -585,6 +586,13 @@ fn compare(
                 .unwrap_or_else(|| "(none)".into())
         };
         say(&format!("{key}: {} -> {}", show(before), show(after)));
+    }
+    if is_ours(before.detail("version")) {
+        for (key, value) in &after.settings {
+            if !before.settings.contains_key(key) {
+                say(&format!("New: {key} {value}"));
+            }
+        }
     }
     if !changed.is_empty() {
         return Err(format!(

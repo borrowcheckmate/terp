@@ -6,6 +6,10 @@
 - Radio settings only change after a `reboot`.
 - Run `advert.zerohop` near another device. If that one sees it, the radio works and the distance or the antenna is the problem.
 
+## Messages on Public don't come through
+
+Terp doesn't pass on the Public channel, because of the spam there. Run `filter block remove Public` to change that. `filter block` shows [what is blocked](settings.md#group-messages-on-public-channels), and `stats-filter` how many messages were.
+
 ## Forgotten admin password
 
 Connect over USB, which needs no password, and run `set password <password>`. It can have at most 15 characters. If `usb.console` was turned off this doesn't work; log in as an admin in another way, such as a device on the access list.

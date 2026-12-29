@@ -24,6 +24,7 @@ So always make a backup first. You need a USB cable and a computer.
 | A routed packet the next repeater didn't pass on | Lost | Sent again, up to 3 times |
 | Floods the neighbours already have | Repeated | Left out when a lot is on the air |
 | Packets remembered, against replays | 160 | 1024 to 2048 |
+| The Public channel | Repeated | Not repeated, unless you [allow it](settings.md#group-messages-on-public-channels) |
 | Junk on the Public and hashtag channels | Repeated | Dropped |
 | Adverts of one node | Repeated | 3, then one an hour |
 | Flooded direct messages | No limit | 20 a minute, 5 while busy |

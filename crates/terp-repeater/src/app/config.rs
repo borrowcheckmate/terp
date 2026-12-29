@@ -738,6 +738,10 @@ impl AppConfig {
                 // Valid, as it was stored.
                 let _ = self.channel_filter.set_watch_list(&list);
             }
+            "filter.block" => {
+                let list = defaults.channel_filter.block_list();
+                let _ = self.channel_filter.set_block_list(&list);
+            }
             "filter.rate" => self.direct_rate = defaults.direct_rate,
             "dc.gate" => self.dc_gate.on = defaults.dc_gate.on,
             "dc.gate.thresh" => self.dc_gate.threshold = defaults.dc_gate.threshold,
@@ -1716,6 +1720,7 @@ fn decode_config_layer(
             "filter.malformed" => config.channel_filter.malformed = parse_on_off(&value)?,
             "filter.age" => config.channel_filter.age_minutes = parse_filter_age(&value)?,
             "filter.watch" => config.channel_filter.set_watch_list(&value).ok()?,
+            "filter.block" => config.channel_filter.set_block_list(&value).ok()?,
             "filter.rate" => config.direct_rate = DirectLimit::parse(&value)?,
             "dc.gate" => config.dc_gate.on = parse_on_off(&value)?,
             "dc.gate.thresh" => config.dc_gate.threshold = GateSettings::parse_threshold(&value)?,
@@ -2044,6 +2049,9 @@ fn encode_config_delta(config: &StoredAppConfig, defaults: &StoredAppConfig) -> 
     if filter.watch_list() != default_filter.watch_list() {
         let _ = writeln!(&mut out, "filter.watch={}", filter.watch_list());
     }
+    if filter.block_list() != default_filter.block_list() {
+        let _ = writeln!(&mut out, "filter.block={}", filter.block_list());
+    }
     if config.direct_rate != defaults.direct_rate {
         let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
     }
@@ -2260,6 +2268,7 @@ fn encode_full_config_text_redacted(config: &StoredAppConfig, redact_secrets: bo
         filter_age_text(filter.age_minutes)
     );
     let _ = writeln!(&mut out, "filter.watch={}", filter.watch_list());
+    let _ = writeln!(&mut out, "filter.block={}", filter.block_list());
     let _ = writeln!(&mut out, "filter.rate={}", config.direct_rate.text());
     let _ = writeln!(&mut out, "bat.gate={}", on_off(config.battery_gate.on));
     let _ = writeln!(&mut out, "bat.gate.cut={}", config.battery_gate.cut_mv);
@@ -3763,6 +3772,8 @@ mod tests {
         filter.malformed = !filter.malformed;
         filter.age_minutes = 90;
         filter.watch("#test").unwrap();
+        assert_eq!(filter.block_list(), "Public", "blocked by default");
+        assert!(filter.unblock("Public"));
         let saved = encode_config_text(&StoredAppConfig::from_app_config(&config));
         let decoded = decode_config_text(&saved, &defaults()).unwrap();
         assert_eq!(
@@ -3808,6 +3819,7 @@ mod tests {
             "filter.malformed",
             "filter.age",
             "filter.watch",
+            "filter.block",
             "filter.rate",
             "dc.gate",
             "dc.gate.thresh",
@@ -3832,6 +3844,7 @@ mod tests {
             "filter.age=10081",
             "filter.malformed=1",
             "filter.watch=test",
+            "filter.block=test",
             "filter.rate=05 5 60",
             "filter.rate=02 5 0",
             "filter.rate=05 auto",

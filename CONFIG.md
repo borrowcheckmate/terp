@@ -252,17 +252,26 @@ in `arrived_after_resend`.
 
 Anyone can read the Public channel and hashtag channels, whose key is derived from the name. A
 repeater checks flooded group messages on those channels, with commands named as in the Dutch
-MeshCore firmware. Without an argument, each shows its setting.
+MeshCore firmware, except `filter block`, which is our own. Without an argument, each shows its
+setting.
+
+**Terp doesn't pass on the Public channel**, unless you tell it to with
+`filter block remove Public`. See [why](#why-these-defaults).
 
 | Command | Default | Accepted values | What it does |
 | --- | --- | --- | --- |
-| `filter malformed <state>` | `on` | `on`, `off` | Drops messages whose text is empty, not valid UTF-8 or of a type that apps don't show, or whose time is zero. |
+| `filter block <action>` | `Public` | `add <channel>`, `remove <channel>`, `list` | Passes on nothing of these channels: `Public`, and up to 4 hashtag channels such as `#name`. |
+| `filter malformed <state>` | `on` | `on`, `off` | Drops messages whose text is empty, not valid UTF-8, of a type that apps don't show or with two or more spaces at the end, or whose time is zero. |
 | `filter age <minutes>` | `off` | `1`–`10080`, `off` | Drops messages whose time is more than this far from the repeater's clock, before or after it. Does nothing while the clock is not set. |
 | `filter watch <action>` | none | `add #name`, `remove #name`, `list` | Up to 4 hashtag channels that are checked besides Public. The name is written as in the app, `#` included. |
 
 Only a message that its channel's key opens is checked. A private channel can share the first byte
 of its key's hash with Public or a watched channel, so a message whose MAC doesn't match is passed
 on. Direct messages and other channels are never checked.
+
+A block only holds for this repeater: others still pass the channel on, and phones near the sender
+still hear it. It can't be set for a private channel, whose key the repeater doesn't have, or for
+one sender, as a name is only text that anyone can type.
 
 `filter age` needs a right clock here and on the phones that send. A phone whose clock is an hour
 behind has all its messages dropped by `filter age 60`. Set the clock with `clock sync` first and
@@ -291,7 +300,7 @@ first while the repeater is quiet and the second while it is busy, so a repeater
 be set by hand when spam starts. A limit you set holds, busy or not.
 
 `stats-filter` shows how many messages each check has dropped since startup, for example
-`{"malformed":14,"age":2,"rate":31,"gate":5}`, where `rate` is `filter rate` and `gate` is
+`{"malformed":14,"age":2,"blocked":40,"rate":31,"gate":5}`, where `rate` is `filter rate` and `gate` is
 `dc.gate`. Each message counts once, however often it is heard.
 
 ### When the repeater is busy
@@ -441,9 +450,17 @@ The firmware has some opinionated defaults when compared to the official repeate
   changed, but `set advert.limit count` only counts what they would drop.
 * The clock takes its time from the mesh, so that it is right again after a power cut without
   anyone doing something. The room needs it for the times of its posts.
+* The Public channel is blocked. Since October 2026 the Dutch mesh gets
+  [spam](https://spamtest.elektrovodka.nl), much of it there: sentences that look like real ones,
+  under ever new names and with made-up routes, so a repeater can hardly tell them from the rest.
+  Real messages on Public aren't passed on either. If you want them, use
+  `filter block remove Public`.
 * Malformed group messages on the Public channel and watched hashtag channels are dropped. The
-  official apps never send them, as they show only plain text in a group. `filter age` is off,
-  because the clocks of phones and repeaters are often wrong; a wrong one would drop real messages.
+  official apps show only plain text in a group. Spam on the Dutch mesh is also sent again, as are
+  messages of others, with one more space at the end each time, so that they count as new. Of 190
+  messages on 29 December 2026, 77 ended with two spaces or more, all of which looked like spam or copies.
+  `filter age` is off, because the clocks of phones and repeaters are often wrong; a wrong one would
+  drop real messages.
 * At most 20 flooded direct messages a minute are passed on, as Dutch MeshCore advises for a
   typical repeater, and 5 while the repeater is busy, as it advises for a busy or abused one:
   `filter rate 02 auto`. In the simulated mesh that keeps 79–88% of group messages under spam of

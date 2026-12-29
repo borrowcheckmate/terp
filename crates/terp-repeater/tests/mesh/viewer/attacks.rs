@@ -15,7 +15,7 @@ pub const ATTACK: Scene = attack(
 pub const ATTACKS: [Scene; 3] = [
     attack(
         "Junk on the Public channel",
-        "The attacker seals made-up contents with the key of the Public channel, which everyone has: 24 group messages in 36 s, 40 a minute. This firmware opens them, sees they aren't text and drops them at the first repeater; the official firmware repeats them as real messages.",
+        "The attacker seals made-up contents with the key of the Public channel, which everyone has: 24 group messages in 36 s, 40 a minute. This firmware doesn't pass on the Public channel unless its owner chooses to, and then still drops these, as they aren't text; the official firmware repeats them as real messages.",
         "spam filter",
         false,
         |mesh| spam(mesh, load::public_junk),

@@ -2032,23 +2032,30 @@ async fn prepare_flood_forward<P: Platform, S: Storage>(
         }
         _ => None,
     };
-    if let Payload::GroupText(text) = &packet.payload
+    if let Payload::GroupText(group) | Payload::GroupData(group) = &packet.payload
         && !context.is_seen_or_pending(signature)
     {
         let now_s = context.platform.now_seconds();
+        let is_text = matches!(packet.payload, Payload::GroupText(_));
         let refusal = context
-            .with_config(|config| config.channel_filter().check(text, now_s))
+            .with_config(|config| {
+                let filter = config.channel_filter();
+                if filter.blocks(group) {
+                    return Some(channel_filter::Refusal::Blocked);
+                }
+                is_text.then(|| filter.check(group, now_s)).flatten()
+            })
             .await;
         if let Some(refusal) = refusal {
             if dry {
-                return ForwardDecision::Drop("malformed or old group text");
+                return ForwardDecision::Drop(refusal.reason());
             }
             let mut refused = context.channel_refused.get();
             refused.count(refusal);
             context.channel_refused.set(refused);
             // So that its copies are dropped as duplicates, and counted once.
             context.seen_packets.borrow_mut().touch(signature);
-            return ForwardDecision::Drop("malformed or old group text");
+            return ForwardDecision::Drop(refusal.reason());
         }
     }
     if let Payload::TextMessage(text) = &packet.payload
@@ -2072,7 +2079,7 @@ async fn prepare_flood_forward<P: Platform, S: Storage>(
         };
         if !allowed {
             if dry {
-                return ForwardDecision::Drop("too many flooded direct messages");
+                return ForwardDecision::Drop(channel_filter::Refusal::Rate.reason());
             }
             if busy && limit == direct_limit::DirectLimit::Auto {
                 context.busy.borrow_mut().shed(now_ms, airtime_ms(&packet));
@@ -2081,7 +2088,7 @@ async fn prepare_flood_forward<P: Platform, S: Storage>(
             refused.count(channel_filter::Refusal::Rate);
             context.channel_refused.set(refused);
             context.seen_packets.borrow_mut().touch(signature);
-            return ForwardDecision::Drop("too many flooded direct messages");
+            return ForwardDecision::Drop(channel_filter::Refusal::Rate.reason());
         }
     }
     if packet.append_flood_hop(node_hash).is_err() {

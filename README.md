@@ -23,8 +23,10 @@ repeaters and the MeshCore apps.
   with the official firmware. In a busy village full of repeaters it leaves out what the neighbours
   already have, and 84% arrives against 56%.
 * **Spam doesn't take over.** Terp doesn't pass on old messages that someone recorded and sends
-  again, junk on the Public channel, or endless adverts of one node. Under such spam nearly all
-  real messages still arrive, against a third to two thirds with the official firmware.
+  again, junk on public channels, or endless adverts of one node. Under such spam nearly all
+  real messages still arrive, against a third to two thirds with the official firmware. The Public
+  channel, where much of the spam is, isn't passed on at all until you
+  [allow it](CONFIG.md#group-messages-on-public-channels).
 * **A room server on the same board.** Your repeater can also keep a group's messages for those who
   were away. With the official firmware that takes a second device. It keeps its posts when it
   restarts, and is off until you [turn it on](CONFIG.md#room-server).
@@ -68,8 +70,8 @@ In normal traffic both do equally well. Terp makes the difference with weak link
 close together, and spam.
 
 **When the official firmware is the better choice:** it runs on many more boards, supports more
-sensors, and is widely used. Neither can stop junk on a channel that the repeater has no key for,
-as it looks like real messages.
+sensors, is widely used, and passes on the Public channel from the start. Neither can stop junk on
+a channel that the repeater has no key for, as it looks like real messages.
 
 ## Boards
 

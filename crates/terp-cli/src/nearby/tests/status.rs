@@ -126,7 +126,7 @@ fn the_details_of_terp_are_asked_once_each_and_put_under_headings() {
             "Delivery",
             "  resent 2, arrived after resend 1, skipped 0",
             "Filtered",
-            "  malformed 0, age 0, rate 4, gate 0",
+            "  malformed 0, age 0, blocked 0, rate 4, gate 0",
             "Adverts refused",
             "  node limit 5, not newer 0, new limit 0",
             "Battery gate",
