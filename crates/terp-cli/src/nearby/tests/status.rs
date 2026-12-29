@@ -124,7 +124,7 @@ fn the_details_of_terp_are_asked_once_each_and_put_under_headings() {
             "Neighbours",
             "  Bridge: 2 min 5 s ago, SNR 7.5 dB",
             "Delivery",
-            "  resent 2, arrived after resend 1, skipped 0",
+            "  resent 2, arrived after resend 1, floods resent 9, floods arrived after resend 1, skipped 0",
             "Filtered",
             "  malformed 0, age 0, blocked 0, rate 4, gate 0",
             "Adverts refused",
@@ -247,7 +247,9 @@ fn neighbours_that_do_not_come_are_counted() {
     // The commands after the requests are still newer than them.
     assert_eq!(
         under(&lines, "Delivery"),
-        ["resent 2, arrived after resend 1, skipped 0"]
+        [
+            "resent 2, arrived after resend 1, floods resent 9, floods arrived after resend 1, skipped 0"
+        ]
     );
 }
 

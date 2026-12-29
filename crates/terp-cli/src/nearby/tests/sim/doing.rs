@@ -41,7 +41,7 @@ pub(super) fn diagnostics() -> BTreeMap<String, String> {
         ("neighbours", &neighbours),
         (
             "stats-delivery",
-            r#"{"resent":2,"arrived_after_resend":1,"skipped":0}"#,
+            r#"{"resent":2,"arrived_after_resend":1,"floods_resent":9,"floods_arrived_after_resend":1,"skipped":0}"#,
         ),
         (
             "stats-filter",

@@ -245,8 +245,11 @@ and wasn't heard repeating this one. Flooded direct messages are always repeated
 `filter rate`.
 
 `stats-delivery` shows what these did since startup, for example
-`{"resent":41,"arrived_after_resend":25,"skipped":130}`. A resend whose arrival can't be heard is not
-in `arrived_after_resend`.
+`{"resent":41,"arrived_after_resend":25,"floods_resent":160,"floods_arrived_after_resend":19,"skipped":130}`.
+The first two are of messages with a known route. An arrival counts when the next repeater is heard
+passing the message on after we sent it again, so not when it can't be heard, nor after the last
+time that a message with a known route is sent. In the simulated mesh about one in eight floods sent
+again counts as arrived, and that is enough to pay off over a distance.
 
 ### Group messages on public channels
 

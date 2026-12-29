@@ -3,12 +3,14 @@
 //! us for it isn't. And when a lot is on the air, a flood that the neighbours
 //! already heard from others isn't repeated once more.
 
+mod counts;
 mod dependents;
 
 use super::{AppContext, OutboundError, QueuedTransmit, RateLimiter, config, warn};
 use crate::platform::{Platform, Storage};
-use alloc::{format, string::String, vec::Vec};
-use core::cell::{Cell, RefCell};
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use counts::{Counts, add};
 use dependents::{MAX_NEIGHBOURS, Neighbours, short};
 use terp_protocol::{Packet, Payload, PayloadKind};
 
@@ -147,18 +149,10 @@ impl Resend {
     }
 }
 
-/// Counted since startup.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Counts {
-    resent: u32,
-    arrived_after_resend: u32,
-    skipped: u32,
-}
-
 pub(super) struct Delivery {
     neighbours: RefCell<Neighbours>,
     limiter: RateLimiter,
-    counts: Cell<Counts>,
+    pub counts: Counts,
 }
 
 impl Delivery {
@@ -166,23 +160,8 @@ impl Delivery {
         Self {
             neighbours: RefCell::default(),
             limiter: RateLimiter::new(RESENDS_PER_MINUTE, 60_000),
-            counts: Cell::default(),
+            counts: Counts::default(),
         }
-    }
-
-    fn count(&self, change: impl FnOnce(&mut Counts)) {
-        let mut counts = self.counts.get();
-        change(&mut counts);
-        self.counts.set(counts);
-    }
-
-    /// What `stats-delivery` shows.
-    pub fn text(&self) -> String {
-        let counts = self.counts.get();
-        format!(
-            "{{\"resent\":{},\"arrived_after_resend\":{},\"skipped\":{}}}",
-            counts.resent, counts.arrived_after_resend, counts.skipped
-        )
     }
 }
 
@@ -204,13 +183,12 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             .and_then(|queued| queued.resend)
             && resend.count > 1
         {
-            self.delivery.count(|counts| {
-                counts.arrived_after_resend = counts.arrived_after_resend.saturating_add(1);
-            });
+            add(&self.delivery.counts.arrived_after_resend);
         }
         if !packet.route_type.is_flood() || path.hop_count() == 0 {
             return;
         }
+        self.delivery.counts.flood_heard(signature, path, node_hash);
         let enabled = self.with_config(|config| config.delivery().skip).await;
         let mut neighbours = self.delivery.neighbours.borrow_mut();
         neighbours.heard(path, node_hash, now_ms);
@@ -233,8 +211,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         drop(neighbours);
         if skipped.is_some() {
             self.release_forward(signature, true);
-            self.delivery
-                .count(|counts| counts.skipped = counts.skipped.saturating_add(1));
+            add(&self.delivery.counts.skipped);
         }
     }
 
@@ -244,6 +221,9 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         let mut neighbours = self.delivery.neighbours.borrow_mut();
         if let Some(resend) = &sent.resend {
             neighbours.silent(&resend.missing, path.hash_size());
+            self.delivery
+                .counts
+                .flood_sent_again(resend.signature, resend.missing.clone());
         }
         let count = sent.resend.as_ref().map_or(0, |resend| resend.count) + 1;
         if count > FLOOD_RESENDS
@@ -272,8 +252,12 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
         settings: DeliverySettings,
     ) {
         if sent.resend.is_some() {
-            self.delivery
-                .count(|counts| counts.resent = counts.resent.saturating_add(1));
+            let counts = &self.delivery.counts;
+            add(if packet.route_type.is_flood() {
+                &counts.floods_resent
+            } else {
+                &counts.resent
+            });
         }
         let now_ms = self.platform.now_millis();
         let (resend, wait_airtimes) = if packet.route_type.is_flood() {
