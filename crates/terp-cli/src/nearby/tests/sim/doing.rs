@@ -40,8 +40,12 @@ pub(super) fn diagnostics() -> BTreeMap<String, String> {
         ("selftest", "OK"),
         ("neighbours", &neighbours),
         (
+            "stats-forward",
+            r#"{"floods":500,"routed":67,"region":12,"hops":340,"loops":0,"queue_full":0,"paused":0,"other":1}"#,
+        ),
+        (
             "stats-delivery",
-            r#"{"resent":2,"arrived_after_resend":1,"floods_resent":9,"floods_arrived_after_resend":1,"skipped":0}"#,
+            r#"{"resent":2,"arrived_after_resend":1,"floods_resent":9,"floods_arrived_after_resend":1,"skipped":30}"#,
         ),
         (
             "stats-filter",

@@ -102,9 +102,28 @@ When something seems wrong, or to ask for help, add `--details`, and copy what i
 terp nearby "Tower" --status --details
 ```
 
-On Terp it asks the [self-test](commands.md#testing-on-a-usb-cable), the neighbours, what was resent, filtered and refused, the battery and duty cycle gates, the room and the clock, and shows each answer under its heading. The official firmware and Dutch MeshCore are asked for the neighbours and the clock. The neighbours come newest heard first, each with its name, or the start of its key when your companion doesn't know it, how long ago it was heard and the SNR. The text names your repeater's neighbours, so look through it before you post it.
+On Terp it asks the [self-test](commands.md#testing-on-a-usb-cable), what Terp did since it started, the neighbours, the battery and duty cycle gates, the room and the clock, and shows each answer under its heading. What Terp did looks like this:
 
-Nothing is asked until you ask, and no history is kept. Status and Details have run on a RAK4631 with Terp through a Bluetooth companion. Details of other firmware have not run on a board.
+```text
+Passed on
+  500 flooded
+  67 with a known route
+  not: 340 past the hop limit
+  not: 12 from a region it doesn't serve
+Delivery
+  sent again: 9 flooded, 1 of those arrived then (11%)
+  left out: 30 the neighbours already had
+Filtered
+  4 direct messages over the limit
+Adverts refused
+  5 of nodes that sent too many
+```
+
+"Arrived" means that the repeater heard the next one pass it on. It can't tell whether a message it filtered was spam. An older Terp doesn't count what it passed on, and leaves that out.
+
+The official firmware and Dutch MeshCore are asked for the neighbours and the clock. The neighbours come newest heard first, each with its name, or the start of its key when your companion doesn't know it, how long ago it was heard and the SNR. The text names your repeater's neighbours, so look through it before you post it.
+
+Nothing is asked until you ask, and no history is kept. Status and Details have run on a RAK4631 with Terp through a Bluetooth companion. Details of other firmware, and "Passed on", have not run on a board.
 
 ## First settings
 

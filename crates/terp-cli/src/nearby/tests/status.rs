@@ -106,10 +106,11 @@ fn the_details_of_terp_are_asked_once_each_and_put_under_headings() {
         asked,
         [
             "selftest",
-            "neighbours request",
+            "stats-forward",
             "stats-delivery",
             "stats-filter",
             "stats-adverts",
+            "neighbours request",
             "get bat.gate.status",
             "get dc.gate.status",
             "get room.status",
@@ -121,14 +122,22 @@ fn the_details_of_terp_are_asked_once_each_and_put_under_headings() {
         [
             "Self-test",
             "  OK",
+            "Passed on",
+            "  500 flooded",
+            "  67 with a known route",
+            "  not: 340 past the hop limit",
+            "  not: 12 from a region it doesn't serve",
+            "  not: 1 damaged or unknown",
+            "Delivery",
+            "  sent again: 2 with a known route, 1 of those arrived then (50%)",
+            "  sent again: 9 flooded, 1 of those arrived then (11%)",
+            "  left out: 30 the neighbours already had",
+            "Filtered",
+            "  4 direct messages over the limit",
+            "Adverts refused",
+            "  5 of nodes that sent too many",
             "Neighbours",
             "  Bridge: 2 min 5 s ago, SNR 7.5 dB",
-            "Delivery",
-            "  resent 2, arrived after resend 1, floods resent 9, floods arrived after resend 1, skipped 0",
-            "Filtered",
-            "  malformed 0, age 0, blocked 0, rate 4, gate 0",
-            "Adverts refused",
-            "  node limit 5, not newer 0, new limit 0",
             "Battery gate",
             "  on, repeating, 4012 mV",
             "Duty cycle gate",
@@ -139,6 +148,35 @@ fn the_details_of_terp_are_asked_once_each_and_put_under_headings() {
             "  2026-12-27 10:00 UTC (from the mesh)",
         ]
     );
+}
+
+/// As Terp answered before it counted what it passes on.
+#[test]
+fn older_counters_claim_nothing_they_did_not_count() {
+    let (lines, _) = details_of(|r| {
+        r.diagnostics.remove("stats-forward");
+        for (command, answer) in [
+            (
+                "stats-delivery",
+                r#"{"resent":5177,"arrived_after_resend":13,"skipped":0}"#,
+            ),
+            (
+                "stats-filter",
+                r#"{"malformed":0,"age":0,"blocked":0,"rate":0,"gate":0}"#,
+            ),
+            // One that this doesn't know yet, and no counters at all.
+            ("stats-adverts", r#"{"node_limit":0,"too_long":2}"#),
+            ("get dc.gate.status", "{odd}"),
+        ] {
+            r.diagnostics.insert(command.into(), answer.into());
+        }
+    });
+    let lines = lines.unwrap();
+    assert!(!lines.iter().any(|l| l == "Passed on"), "{lines:?}");
+    assert_eq!(under(&lines, "Delivery"), ["sent again: 5177"]);
+    assert_eq!(under(&lines, "Filtered"), ["none"]);
+    assert_eq!(under(&lines, "Adverts refused"), ["2 too long"]);
+    assert_eq!(under(&lines, "Duty cycle gate"), ["{odd}"]);
 }
 
 #[test]
@@ -246,10 +284,8 @@ fn neighbours_that_do_not_come_are_counted() {
     assert_eq!((listed.len(), listed[14]), (15, "(6 more not shown)"));
     // The commands after the requests are still newer than them.
     assert_eq!(
-        under(&lines, "Delivery"),
-        [
-            "resent 2, arrived after resend 1, floods resent 9, floods arrived after resend 1, skipped 0"
-        ]
+        under(&lines, "Clock"),
+        ["2026-12-27 10:00 UTC (from the mesh)"]
     );
 }
 
@@ -264,7 +300,7 @@ fn firmware_without_the_neighbours_request_is_asked_in_text() {
         r.diagnostics.insert("neighbours".into(), all);
     });
     assert_eq!(requests(&asked), 4);
-    assert_eq!(asked[5], "neighbours");
+    assert!(asked.iter().any(|a| a == "neighbours"), "{asked:?}");
     let line = "0a0b0c0d: rssi=-101 snr=-7.25 packets=1234";
     assert_eq!(
         under(&lines.unwrap(), "Neighbours"),
