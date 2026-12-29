@@ -76,7 +76,8 @@ The second transmitter, the attacker, keeps to the duty cycle like a real radio.
   for. A repeater can't tell them from messages on a private channel, so both firmwares have
   to repeat them. The work on this is in [issue 11](https://github.com/borrowcheckmate/terp/issues/11).
 - **Junk on the Public channel:** made-up contents sealed with the key of the Public channel,
-  which everyone has. Terp opens them and drops what isn't text; the official firmware repeats them.
+  which everyone has. Terp doesn't pass that channel on unless its owner allows it, and then
+  opens them and drops what isn't text; the official firmware repeats them.
 - **Replayed messages:** real messages from earlier, sent again unchanged. A repeater can only
   tell by remembering them.
 - **Adverts of one node:** ever newer adverts of one made-up node, each validly signed. A

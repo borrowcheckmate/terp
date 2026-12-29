@@ -45,7 +45,7 @@ pub(super) fn diagnostics() -> BTreeMap<String, String> {
         ),
         (
             "stats-filter",
-            r#"{"malformed":0,"age":0,"rate":4,"gate":0}"#,
+            r#"{"malformed":0,"age":0,"blocked":0,"rate":4,"gate":0}"#,
         ),
         (
             "stats-adverts",

@@ -405,12 +405,18 @@ fn malformed_and_old_public_messages_are_not_repeated() {
     let now = 1_790_000_000;
     mesh.world.clock_offset_s.set(now);
     mesh.ask(0, "filter age 60");
+    for node in 0..3 {
+        assert!(mesh.ask(node, "filter block remove Public").contains("OK"));
+    }
     let mut bad_mac = load::public_text(now, "alice: hi");
     let last = bad_mac.len() - 1;
     bad_mac[last] ^= 1;
     let messages = [
         (load::public_text(now, "alice: hello"), true),
         (load::public_text(now, "alice: \u{1f44b}"), true),
+        (load::public_text(now, "alice: hello "), true),
+        // Spam gets another space each time it is sent again.
+        (load::public_text(now, "alice: hello  "), false),
         (load::public_text(now, "alice: \u{fffd}\0\u{ff}"), true),
         (load::public_message(b"\x01\0\0\0\0alice: \xff\xfe"), false),
         (load::public_text(now - 7200, "alice: late"), false),
@@ -442,7 +448,7 @@ fn malformed_and_old_public_messages_are_not_repeated() {
     }
     let stats = mesh.ask(0, "stats-filter");
     assert!(
-        stats.contains(r#"{"malformed":1,"age":1,"rate":0,"gate":0}"#),
+        stats.contains(r#"{"malformed":2,"age":1,"blocked":0,"rate":0,"gate":0}"#),
         "{stats}"
     );
     // Without a set clock, the age of a message can't be told.
@@ -453,6 +459,45 @@ fn malformed_and_old_public_messages_are_not_repeated() {
     ));
     mesh.run_ms(5_000);
     assert_eq!(payloads(mesh.sent_by(2)).len(), expected.len() + 1);
+}
+
+#[test]
+fn a_blocked_channel_is_not_repeated_and_public_is_one_by_default() {
+    let mut mesh = Mesh::running(&[Firmware::OursDutch; 2], &[(2, 0), (0, 1)], 1);
+    let now = 1_790_000_000;
+    let repeated = |mesh: &mut Mesh, bytes: &[u8]| {
+        let before = mesh.sent_by(0).len();
+        // Twice, as a neighbour's copy would arrive.
+        for _ in 0..2 {
+            mesh.inject(&in_region(bytes, "nl"));
+            mesh.run_ms(5_000);
+        }
+        mesh.sent_by(0).len() - before
+    };
+    let datagram = |bytes: &[u8]| {
+        let mut packet = Packet::decode(bytes).unwrap();
+        let Payload::GroupText(group) = packet.payload else {
+            unreachable!()
+        };
+        packet.payload = Payload::GroupData(group);
+        packet.encode().unwrap()
+    };
+    assert!(mesh.ask(0, "filter block").contains("> Public"));
+    let text = |text| load::public_text(now, text);
+    assert_eq!(repeated(&mut mesh, &text("alice: one")), 0);
+    assert_eq!(repeated(&mut mesh, &datagram(&text("alice: two"))), 0);
+    assert_eq!(repeated(&mut mesh, &group_text(1)), 1, "another channel");
+    let stats = mesh.ask(0, "stats-filter");
+    assert!(stats.contains(r#""blocked":2,"#), "{stats}");
+    // The owner decides.
+    assert!(mesh.ask(0, "filter block add bots").contains("Error"));
+    assert!(mesh.ask(0, "filter block add #bots").contains("OK"));
+    assert!(mesh.ask(0, "filter block remove public").contains("OK"));
+    assert!(mesh.ask(0, "filter block remove public").contains("Error"));
+    assert!(mesh.ask(0, "filter block list").contains("> #bots"));
+    assert_eq!(repeated(&mut mesh, &text("alice: three")), 1);
+    assert!(mesh.ask(0, "filter block remove #bots").contains("OK"));
+    assert!(mesh.ask(0, "filter block").contains("> none"));
 }
 
 #[test]

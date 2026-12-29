@@ -77,6 +77,17 @@ pub fn save(folder: &Path, reading: &Reading, now: &Stamp) -> Result<PathBuf, St
                     .filter(|n| !n.is_empty())
                     .map(|n| format!("filter watch add {n}")),
             );
+        } else if key == "filter block" {
+            // Public is blocked on a new repeater.
+            if !value.split(',').any(|n| n == "Public") {
+                lines.push("filter block remove Public".into());
+            }
+            lines.extend(
+                value
+                    .split(',')
+                    .filter(|n| *n != "none")
+                    .map(|n| format!("filter block add {n}")),
+            );
         } else if key.starts_with("filter ") {
             lines.push(format!("{key} {value}"));
         } else {

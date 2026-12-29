@@ -45,6 +45,7 @@ fn copies_the_filters_and_newer_settings() {
         ("filter age", "off"),
         ("filter rate", "02 auto"),
         ("filter watch", "Public,#a,#b"),
+        ("filter block", "#c,#d"),
     ] {
         r.settings.insert(k.into(), v.into());
     }
@@ -58,6 +59,9 @@ fn copies_the_filters_and_newer_settings() {
         "filter rate 02 auto",
         "filter watch add #a",
         "filter watch add #b",
+        "filter block remove Public",
+        "filter block add #c",
+        "filter block add #d",
     ] {
         assert!(text.lines().any(|l| l == line), "{line}");
     }
@@ -241,8 +245,11 @@ const FILE: &str = "terp-rak4631-f271fdf1-dfu-ota.zip";
 #[test]
 fn updates_a_terp_repeater_and_checks_it() {
     let (mut run, mut air) = updating("OTA: rebooting into the bootloader", "Terp 0.3.2+1b6d5c0c");
+    // One that the old firmware didn't have.
+    air.changes = vec![("filter block", "Public")];
     run.tool("Tower", "secret", Some(FILE), &mut air, |_| {})
         .unwrap();
+    assert!(run.output().contains("New: filter block Public"));
     assert_eq!(air.calls, ["ready", "install 1000 None"]);
     assert!(
         run.mesh.borrow()[0]
