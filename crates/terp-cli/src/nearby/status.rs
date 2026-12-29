@@ -2,17 +2,18 @@
 //! `examples/simple_repeater/MyMesh.h`, as Terp sends them too, and the details
 //! for whoever looks for a fault.
 
-use super::{Login, QUESTIONS, Screen, Session, Stamp, is_ours, neighbours};
+use super::{Login, QUESTIONS, Screen, Session, Stamp, counters, is_ours, neighbours};
 use crate::companion::{Companion, Contact, Transport};
 
 const NEIGHBOURS: &str = "Neighbours";
 /// What Terp is asked for the details, with a heading for each.
 const TERP: &[(&str, &str)] = &[
     ("Self-test", "selftest"),
-    (NEIGHBOURS, "neighbours"),
+    ("Passed on", "stats-forward"),
     ("Delivery", "stats-delivery"),
     ("Filtered", "stats-filter"),
     ("Adverts refused", "stats-adverts"),
+    (NEIGHBOURS, "neighbours"),
     ("Battery gate", "get bat.gate.status"),
     ("Duty cycle gate", "get dc.gate.status"),
     ("Room", "get room.status"),
@@ -136,17 +137,8 @@ fn readable(command: &str, answer: &str, contacts: &[Contact]) -> Vec<String> {
             }
             None => answer.to_owned(),
         }],
-        // The counters are a line of JSON.
-        _ => match answer.strip_prefix('{').and_then(|a| a.strip_suffix('}')) {
-            Some(counts) => vec![
-                counts
-                    .replace('"', "")
-                    .replace(':', " ")
-                    .replace(',', ", ")
-                    .replace('_', " "),
-            ],
-            None => vec![answer.trim_start_matches("> ").to_owned()],
-        },
+        _ => counters::in_words(command, answer)
+            .unwrap_or_else(|| vec![answer.trim_start_matches("> ").to_owned()]),
     }
 }
 

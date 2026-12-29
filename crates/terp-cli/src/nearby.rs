@@ -676,6 +676,7 @@ pub fn run<T: Transport>(
 
 mod check;
 pub mod command;
+mod counters;
 mod file;
 mod names;
 mod neighbours;

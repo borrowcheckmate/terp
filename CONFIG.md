@@ -223,6 +223,24 @@ it. Anyone can make up nodes, so don't rely on this time for more than a likely 
 Each advert counts once, however often it is heard. With `advert.limit` set to `count`, the numbers
 are what `drop` would give.
 
+`stats-forward` shows what the repeater passed on since startup, and why it didn't pass on the rest,
+for example
+`{"floods":500,"routed":67,"region":12,"hops":340,"loops":0,"queue_full":0,"paused":0,"other":1}`:
+
+- `floods`: flooded messages it passed on.
+- `routed`: messages with a known route it passed on, as the next one on that route.
+- `region`: from a region it doesn't have, or that is denied.
+- `hops`: past a hop limit.
+- `loops`: stopped by `loop.detect`.
+- `queue_full`: too much was waiting to be sent.
+- `paused`: with `repeat` off, or while the battery was too low to repeat.
+- `other`: damaged, not signed right, or of a kind it doesn't know.
+
+Messages for the repeater itself, copies of one it had, and routed messages that are for another
+repeater aren't in it. What the limits and filters drop is in `stats-adverts` and `stats-filter`.
+A message that wasn't passed on counts once, as long as it is among the last 64 of those. If a copy
+over a shorter way is passed on later, it counts in both.
+
 ### Getting messages across
 
 | Command | Default | Accepted values | What it does |

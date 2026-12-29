@@ -9,6 +9,7 @@ mod crypto;
 mod delivery;
 mod direct_limit;
 pub mod discovery;
+mod forward_stats;
 pub mod identity;
 mod mesh_clock;
 
@@ -167,6 +168,7 @@ pub struct AppContext<P, S> {
     direct_limiter: RefCell<direct_limit::DirectLimiter>,
     busy: RefCell<busy::Busy>,
     delivery: delivery::Delivery,
+    forward_stats: forward_stats::ForwardStats,
     discover_limiter: RateLimiter,
     anonymous_limiter: RateLimiter,
     started_at_ms: u64,
@@ -231,6 +233,7 @@ impl<P: Platform, S: Storage> AppContext<P, S> {
             direct_limiter: RefCell::new(direct_limit::DirectLimiter::default()),
             busy: RefCell::new(busy::Busy::default()),
             delivery: delivery::Delivery::new(),
+            forward_stats: forward_stats::ForwardStats::new(),
             // The same limits as the official firmware.
             discover_limiter: RateLimiter::new(4, 120_000),
             anonymous_limiter: RateLimiter::new(4, 180_000),
@@ -1453,6 +1456,12 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
                     error!("Discovery response: outbound queue full");
                 }
             }
+            let flood = protocol_packet
+                .route_type
+                .is_flood()
+                .then(|| protocol_packet.dedup_signature().unwrap_or_default());
+            // A copy that comes back over a longer way was already passed on.
+            let known = flood.is_some_and(|flood| context.is_seen_or_pending(flood));
             let verdict = if is_final_destination || is_for_room {
                 trace::Verdict::ForThisNode
             } else {
@@ -1465,6 +1474,9 @@ async fn handle_rx_event<P: Platform, S: Storage>(context: &AppContext<P, S>, ev
                 )
                 .await
             };
+            if !known {
+                context.forward_stats.count(verdict, flood);
+            }
             context.trace.decided(traced, verdict);
         }
         Err(error) => {

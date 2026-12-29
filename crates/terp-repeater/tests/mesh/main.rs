@@ -81,6 +81,21 @@ fn regions_limit_what_is_repeated() {
     only_its_regions_are_repeated(&[Firmware::OursDutch]);
 }
 
+#[test]
+fn what_is_passed_on_and_what_not_is_counted_once() {
+    // The second repeater sends its copies back to the first.
+    let mut mesh = Mesh::running(&[Firmware::OursDutch; 2], &[(2, 0), (0, 1)], 1);
+    mesh.send_text(2);
+    mesh.run_ms(60_000);
+    for _ in 0..3 {
+        mesh.inject(&in_region(&group_text(2), "de"));
+        mesh.run_ms(10_000);
+    }
+    let stats = mesh.ask(0, "stats-forward");
+    let counts = r#"{"floods":1,"routed":0,"region":1,"hops":0,"loops":0,"queue_full":0,"paused":0,"other":0}"#;
+    assert!(stats.contains(counts), "{stats}");
+}
+
 fn hops(packet: &Packet) -> usize {
     match &packet.path {
         RoutePath::Normal(path) => path.hop_count(),

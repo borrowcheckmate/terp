@@ -1343,6 +1343,7 @@ async fn handle_command<P: Platform, S: Storage>(
             )
         }
         "stats-delivery" => context.delivery.counts.text(),
+        "stats-forward" => context.forward_stats.text(),
         "stats-filter" => {
             let refused = context.channel_refused.get();
             format!(
