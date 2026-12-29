@@ -1342,7 +1342,7 @@ async fn handle_command<P: Platform, S: Storage>(
                 refused.node_limit, refused.not_newer, refused.new_limit
             )
         }
-        "stats-delivery" => context.delivery.text(),
+        "stats-delivery" => context.delivery.counts.text(),
         "stats-filter" => {
             let refused = context.channel_refused.get();
             format!(

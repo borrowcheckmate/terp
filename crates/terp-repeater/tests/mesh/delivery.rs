@@ -57,7 +57,7 @@ fn a_routed_packet_is_sent_again_only_until_the_next_repeater_has_it() {
     assert_eq!(sent(&mesh), [5, 1, 3]);
     let stats = mesh.ask(0, "stats-delivery");
     assert!(
-        stats.contains(r#"{"resent":3,"arrived_after_resend":0,"skipped":0}"#),
+        stats.contains(r#"{"resent":3,"arrived_after_resend":0,"floods_resent":0,"#),
         "{stats}"
     );
 
@@ -125,6 +125,10 @@ fn line_with_a_lost_flood(resend: bool) -> [usize; 3] {
     mesh.run_ms(1_000);
     mesh.world.links.borrow_mut().insert((0, 1));
     mesh.run_ms(60_000);
+    let again = usize::from(resend);
+    let counts = format!(r#""floods_resent":{again},"floods_arrived_after_resend":{again},"#);
+    let stats = mesh.ask(0, "stats-delivery");
+    assert!(stats.contains(&counts), "{stats}");
     sent(&mesh)
 }
 
